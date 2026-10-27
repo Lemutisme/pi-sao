@@ -105,6 +105,14 @@ before any fix is chosen. Patching individual tasks is not the goal; the fix mus
 error terminated the run, 3% no program submitted, 2% other CaMeL rules, 1% repairs exhausted.
 `bench analyze` reproduces this breakdown per suite.
 
+**Status (a75d101):** hypotheses 1 and 2 are implemented together as the *audience rule with
+user-designated audiences* (`gateway/src/nlip_guard/profiles/agentdojo_flows.py`); the audience
+rule alone did not help, because iterating a list intersects the readers of all its elements. For
+hypothesis 3 the cause was our Q prompt: Q set `have_enough_information=false` whenever an optional
+(nullable) field was absent; the prompt now says nullable fields are optional. Hypothesis 4 is still
+open. CaMeL's published policies remain runnable as `--ablation camel_policies`; both variants are
+being rerun on the full suite with the fixed Q prompt (`results/agentdojo-full-v1/`).
+
 **Reporting constraint:** any policy change breaks comparability with CaMeL, so results must
 report both "CaMeL policies as published" and "NLIP-Guard policies", on the same episodes.
 

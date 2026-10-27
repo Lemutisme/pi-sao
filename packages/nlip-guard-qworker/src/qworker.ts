@@ -50,7 +50,11 @@ async function runQ(instruction: string, data: string, schema: Record<string, un
 		model,
 		thinkingLevel: "off",
 		resourceLoader: isolatedLoader(SYSTEM),
-		settingsManager: SettingsManager.inMemory({ compaction: { enabled: false } }),
+		settingsManager: SettingsManager.inMemory({
+	compaction: { enabled: false },
+	// Free-tier endpoints rate-limit; back off instead of failing the episode.
+	retry: { enabled: true, maxRetries: 6, baseDelayMs: 4000, maxAgentDelayMs: 120_000 },
+}),
 		sessionManager: SessionManager.inMemory(),
 		customTools: [emitResult],
 		tools: ["emit_result"],

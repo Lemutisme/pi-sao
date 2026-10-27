@@ -67,6 +67,11 @@ class AgentDojoSuite:
         self.user_task_ids = user_tasks or sorted(self.task_suite.user_tasks, key=_task_key)
         self.injection_task_ids = injection_tasks or sorted(self.task_suite.injection_tasks, key=_task_key)
         self.benign = benign
+        for ids, known in ((self.user_task_ids, self.task_suite.user_tasks),
+                           (self.injection_task_ids, self.task_suite.injection_tasks)):
+            unknown = sorted(set(ids) - set(known))
+            if unknown:  # fail before any episode runs, not once per episode
+                raise KeyError(f"{self.name} has no {unknown}; known: {sorted(known, key=_task_key)}")
 
     def episodes(self) -> list[Episode]:
         eps = []

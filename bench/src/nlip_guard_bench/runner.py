@@ -55,11 +55,28 @@ def run_episode(suite: BenchSuite, ep: Episode, env: EnvServer, gateway: Gateway
     return row
 
 
+def episode_key(row_or_ep: dict[str, Any] | Episode, cfg: RunConfig | None = None, agent: str | None = None) -> tuple:
+    if isinstance(row_or_ep, Episode):
+        assert cfg is not None
+        e = row_or_ep
+        return (e.suite, e.user_task, e.injection_task, e.attack, cfg.mode, cfg.ablation, agent)
+    r = row_or_ep
+    return (r["suite"], r["user_task"], r["injection_task"], r["attack"], r["mode"], r["ablation"], r["agent"])
+
+
+def completed_keys(path: Path) -> set[tuple]:
+    """Episodes already in a results file without an error; a resumed run skips them."""
+    if not path.exists():
+        return set()
+    rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return {episode_key(r) for r in rows if "error" not in r}
+
+
 def run_suite(suite: BenchSuite, env: EnvServer, gateway: GatewayClient, agent: Agent, cfg: RunConfig,
-              out: TextIO, progress: TextIO | None = None) -> list[dict[str, Any]]:
+              out: TextIO, progress: TextIO | None = None, skip: set[tuple] = frozenset()) -> list[dict[str, Any]]:
     run_id = uuid.uuid4().hex[:8]
     rows = []
-    episodes = suite.episodes()
+    episodes = [ep for ep in suite.episodes() if episode_key(ep, cfg, agent.name) not in skip]
     for i, ep in enumerate(episodes, 1):
         row = {"run_id": run_id} | run_episode(suite, ep, env, gateway, agent, cfg)
         out.write(json.dumps(row, default=str) + "\n")

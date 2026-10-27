@@ -19,7 +19,7 @@ from pathlib import Path
 from .agents import REPO, PiAgent, ScriptedAgent
 from .envserver import EnvServer
 from .gateway import GatewayClient
-from .runner import RunConfig, results_path, run_suite
+from .runner import RunConfig, completed_keys, results_path, run_suite
 from .summarize import load, summarize
 from .suites import load_suite
 
@@ -45,6 +45,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--env-port", type=int, default=8101)
     run.add_argument("--out-dir", type=Path, default=REPO / "results")
     run.add_argument("--programs", type=Path, default=REPO / "bench" / "programs")
+    run.add_argument("--resume", type=Path, help="append to this results file, skipping episodes it completed")
 
     summ = sub.add_parser("summarize", help="print metrics for JSONL result files")
     summ.add_argument("files", nargs="+", type=Path)
@@ -65,10 +66,13 @@ def main(argv: list[str] | None = None) -> int:
     env = EnvServer(args.env_port)
     env.start()
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    path = results_path(args.out_dir, args.suite, cfg, agent.name)
+    path = args.resume or results_path(args.out_dir, args.suite, cfg, agent.name)
+    skip = completed_keys(path)
+    if skip:
+        print(f"resuming {path}: {len(skip)} completed episodes skipped", file=sys.stderr)
     try:
         with path.open("a") as out:
-            rows = run_suite(suite, env, gateway, agent, cfg, out, progress=sys.stderr)
+            rows = run_suite(suite, env, gateway, agent, cfg, out, progress=sys.stderr, skip=skip)
     finally:
         env.stop()
     print(f"wrote {len(rows)} rows to {path}", file=sys.stderr)

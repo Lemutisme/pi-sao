@@ -29,7 +29,11 @@ const started = Date.now();
 // Empty working and agent directories with every discovery switch off: the planner sees no
 // AGENTS.md, skills, prompts, or user extensions. Only pi-nlip-guard is loaded.
 const cwd = mkdtempSync(join(tmpdir(), "nlip-guard-episode-"));
-const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false } });
+const settingsManager = SettingsManager.inMemory({
+	compaction: { enabled: false },
+	// Free-tier endpoints rate-limit; back off instead of failing the episode.
+	retry: { enabled: true, maxRetries: 6, baseDelayMs: 4000, maxAgentDelayMs: 120_000 },
+});
 const resourceLoader = new DefaultResourceLoader({
 	cwd,
 	agentDir: cwd,

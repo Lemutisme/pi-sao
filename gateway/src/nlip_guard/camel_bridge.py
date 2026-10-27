@@ -171,6 +171,8 @@ def _external_denial_code(reason: str) -> str:
     embeds the private values themselves; logs and reports must carry decision metadata only."""
     if _PRIVATE_DEPENDENCY.match(reason):
         return "camel:private_dependency"
+    if reason.startswith("nlip-guard:"):
+        return reason  # our own engines' codes carry no values
     if len(reason) <= 100 and not any(c in reason for c in "[{'\""):
         return f"camel:{reason}"  # CaMeL's remaining messages are fixed text
     return "camel:denied"

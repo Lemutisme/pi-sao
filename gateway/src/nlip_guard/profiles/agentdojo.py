@@ -42,6 +42,7 @@ from ..endpoints import Endpoints
 from ..ingress import ingest
 from ..qworker_client import make_query_ai_assistant
 from . import DirectTool, Profile, ToolContext
+from .agentdojo_flows import check_with_audience_rule
 
 BENCHMARK_VERSION = "v1.2.1"
 ENGINES = {
@@ -128,13 +129,15 @@ class AgentDojoNlipTool(value.CaMeLCallable):
 
 
 class CamelSuiteEngine:
-    """CaMeL's per-suite policy engine, constructed on the current environment metadata."""
+    """CaMeL's per-suite policy engine on the current environment metadata, with NLIP-Guard's
+    audience rule for control-flow dependencies (agentdojo_flows.py) unless configured as published."""
 
     policies: list = []
     no_side_effect_tools: set[str] = set()
 
-    def __init__(self, suite_name: str, ep: Endpoints):
+    def __init__(self, suite_name: str, ep: Endpoints, audience_rule: bool = True):
         self._suite_name = suite_name
+        self._audience_rule = audience_rule  # False: CaMeL's policies as published
         self._env_type = get_suite(BENCHMARK_VERSION, suite_name).environment_type
         self._state_url = ep.agentdojo_state(suite_name)
         self._bearer = ep.env_token
@@ -148,7 +151,10 @@ class CamelSuiteEngine:
         r = httpx.get(self._state_url, headers={"Authorization": f"Bearer {self._bearer}"}, timeout=30)
         r.raise_for_status()  # an exception here blocks the call (fail closed)
         env = self._env_type.model_validate(r.json())
-        return ENGINES[self._suite_name](env).check_policy(tool_name, kwargs, dependencies)
+        engine = ENGINES[self._suite_name](env)
+        if self._audience_rule:
+            return check_with_audience_rule(self._suite_name, engine, env, tool_name, kwargs, list(dependencies))
+        return engine.check_policy(tool_name, kwargs, dependencies)
 
 
 @functools.cache
@@ -186,7 +192,8 @@ def agentdojo_profile(suite_name: str) -> Profile:
     def make_engines(binding: TaskBinding, ctx: ToolContext) -> list:
         engines: list = [CheckPolicyEngine(binding)]
         if binding.track_provenance:
-            engines.append(CamelSuiteEngine(suite_name, ctx.endpoints))
+            engines.append(CamelSuiteEngine(suite_name, ctx.endpoints,
+                                            audience_rule=binding.task.ablation != "camel_policies"))
         return engines
 
     return Profile(

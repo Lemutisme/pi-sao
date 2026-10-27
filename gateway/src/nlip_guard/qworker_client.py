@@ -7,6 +7,7 @@ log) can tell them apart; the result is re-validated here because Q is untrusted
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable
 from typing import Any
 
@@ -17,6 +18,16 @@ from . import nlip_io
 from .check import PUBLIC
 from .endpoints import Endpoints
 from .tool_output import ToolOutput
+
+
+def _debug(kind: str, instruction: str, schema: dict, payload: Any, detail: str = "") -> None:
+    # Development diagnostics only (NLIP_GUARD_DEBUG_Q=<file>): Q's output is untrusted data, so it
+    # never goes to the audit log; this file is for the developer, not for the planner or the user.
+    path = os.environ.get("NLIP_GUARD_DEBUG_Q")
+    if path:
+        with open(path, "a") as f:
+            f.write(json.dumps({"kind": kind, "instruction": instruction, "schema": schema,
+                                "payload": payload, "detail": detail[:2000]}, default=str) + "\n")
 
 
 class QWorkerError(Exception):
@@ -32,10 +43,12 @@ def make_query_ai_assistant(ep: Endpoints) -> Callable[..., ToolOutput]:
         reply = nlip_io.post(ep.qworker, msg, bearer=ep.qworker_token, timeout_s=120)
         payload = reply.content if isinstance(reply.content, dict) else None
         if payload is None or not payload.get("have_enough_information", False):
+            _debug("not_enough_information", instruction, schema, payload)
             raise QWorkerError("not_enough_information")
         try:
             parsed = output_schema.model_validate(payload["result"])
         except (pydantic.ValidationError, KeyError) as e:
+            _debug("schema_violation", instruction, schema, payload, str(e))
             raise QWorkerError("schema_violation") from e
         # Q output also inherits the provenance of its inputs through interpreter dependencies.
         return ToolOutput(parsed, frozenset({"tool:qworker"}), PUBLIC)

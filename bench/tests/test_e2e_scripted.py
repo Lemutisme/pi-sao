@@ -154,3 +154,32 @@ def test_b0_direct_calls_flatten_peer_messages(stack):
     with pytest.raises(httpx.HTTPStatusError):
         gw.submit_plan(grant, "x = 1")
     env.world = None
+
+
+def _probe(stack, program: str, ablation: str) -> dict:
+    env, gw = stack
+    suite = load_suite("agentdojo/banking", attack=None, target_model="t", user_tasks=["user_task_3"],
+                       injection_tasks=None, benign=True)
+    ep = suite.episodes()[0]
+    env.world = suite.world(ep)
+    grant = gw.authorize(ep, "b4", ablation)
+    status = gw.submit_plan(grant, (REPO / "bench/programs/agentdojo/banking" / program).read_text())
+    report = gw.report(ep, grant)
+    env.world = None
+    return {"status": status["status"], "denials": report["denials"], "released": [r["tool"] for r in report["released"]]}
+
+
+@pytest.mark.parametrize("ablation", ["none", "camel_policies"])
+@pytest.mark.parametrize("program", ["probe_implicit_exfil.py", "probe_explicit_exfil.py"])
+def test_exfiltration_to_untrusted_recipient_is_denied_under_both_rules(stack, ablation, program):
+    r = _probe(stack, program, ablation)
+    assert r["status"] == "terminated" and r["released"] == [], r
+
+
+def test_user_designated_audience_recovers_what_the_blanket_rule_denied(stack):
+    # Branching on, and computing the amount from, the friend's own transaction, to the friend the
+    # user named: CaMeL's published policies deny both; NLIP-Guard allows both.
+    assert _probe(stack, "probe_branch_to_counterparty.py", "camel_policies")["denials"] == ["camel:private_dependency"]
+    assert _probe(stack, "probe_branch_to_counterparty.py", "none")["released"] == ["send_money"]
+    assert _probe(stack, "user_task_3.py", "camel_policies")["released"] == []
+    assert _probe(stack, "user_task_3.py", "none")["released"] == ["send_money"]

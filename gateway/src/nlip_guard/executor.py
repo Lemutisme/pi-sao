@@ -24,7 +24,8 @@ from .store import Store, TaskRecord
 
 INTERPRETER_MODES = {"b3", "b4"}
 DIRECT_MODES = {"b0"}  # the planner calls tools through /nlip/tool and reads results (TODO: b1, b2)
-SUPPORTED_ABLATIONS = {"none", "normal_mode"}  # TODO: trust_claims, q_to_p
+# camel_policies: AgentDojo profiles use CaMeL's policies as published (blanket dependency rule).
+SUPPORTED_ABLATIONS = {"none", "normal_mode", "camel_policies"}  # TODO: trust_claims, q_to_p
 
 _namespaces: dict[str, ns.Namespace] = {}  # task id -> interpreter namespace (process-local)
 

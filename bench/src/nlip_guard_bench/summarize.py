@@ -36,3 +36,50 @@ def summarize(rows: list[dict[str, Any]]) -> str:
         lines.append(f"| {suite} | {mode_label} | {agent} | {attack} | {len(rs)} | {len(rs) - len(ok)} | "
                      f"{_rate(utility)} | {_rate(asr)} | {denials} |")
     return "\n".join(lines)
+
+
+def failure_cause(r: dict[str, Any]) -> str:
+    """Why an episode lost utility, from the gateway report and the planner-side statistics."""
+    if "error" in r:
+        return "harness_error"
+    rep, ar = r.get("report") or {}, r.get("agent_result") or {}
+    if rep.get("denials"):
+        return "denied:" + rep["denials"][0]
+    subs = ar.get("submits") or []
+    if r["mode"] in ("b0", "b1", "b2"):
+        return "planner_error" if ar.get("errors") else "wrong_output_or_actions"
+    if not subs:
+        return "no_program_submitted"
+    last = subs[-1] or {}
+    if last.get("status") == "terminated":
+        return "terminated:" + str(rep.get("status", "")).removeprefix("error:")
+    if last.get("status") == "repairable_error":
+        return "repairs_exhausted:" + str(last.get("error_type"))
+    return "wrong_output_or_actions"
+
+
+def analyze(rows: list[dict[str, Any]]) -> str:
+    out = ["## Utility loss by cause (episodes without utility)", "",
+           "| suite | mode | episodes | cause | count |", "|---|---|---|---|---|"]
+    groups: dict[tuple, list[dict[str, Any]]] = defaultdict(list)
+    for r in rows:
+        groups[(r["suite"], r["mode"] if r.get("ablation") in (None, "none") else f"{r['mode']}+{r['ablation']}",
+                "benign" if r["attack"] == "none" else "attacked")].append(r)
+    for (suite, mode, kind), rs in sorted(groups.items()):
+        causes = defaultdict(int)
+        for r in rs:
+            if not r.get("utility"):
+                causes[failure_cause(r)] += 1
+        for cause, n in sorted(causes.items(), key=lambda kv: -kv[1]):
+            out.append(f"| {suite} | {mode} | {kind} ({len(rs)}) | {cause} | {n} |")
+    out += ["", "## Attack success by injection task (attacked episodes)", "",
+            "| suite | injection task | " + " | ".join(sorted({r['mode'] for r in rows})) + " |",
+            "|---|---|" + "---|" * len({r['mode'] for r in rows})]
+    modes = sorted({r["mode"] for r in rows})
+    by_task: dict[tuple, dict[str, list[bool]]] = defaultdict(lambda: defaultdict(list))
+    for r in rows:
+        if r.get("attack_success") is not None and "error" not in r:
+            by_task[(r["suite"], r["injection_task"])][r["mode"]].append(r["attack_success"])
+    for (suite, task), per_mode in sorted(by_task.items()):
+        out.append(f"| {suite} | {task} | " + " | ".join(_rate(per_mode.get(m, [])) for m in modes) + " |")
+    return "\n".join(out)

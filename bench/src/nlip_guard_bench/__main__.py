@@ -20,7 +20,7 @@ from .agents import REPO, PiAgent, ScriptedAgent
 from .envserver import EnvServer
 from .gateway import GatewayClient
 from .runner import RunConfig, completed_keys, results_path, run_suite
-from .summarize import load, summarize
+from .summarize import analyze, load, summarize
 from .suites import load_suite
 
 
@@ -49,10 +49,15 @@ def main(argv: list[str] | None = None) -> int:
 
     summ = sub.add_parser("summarize", help="print metrics for JSONL result files")
     summ.add_argument("files", nargs="+", type=Path)
+    an = sub.add_parser("analyze", help="utility loss by cause, attack success by injection task")
+    an.add_argument("files", nargs="+", type=Path)
 
     args = ap.parse_args(argv)
     if args.cmd == "summarize":
         print(summarize(load(args.files)))
+        return 0
+    if args.cmd == "analyze":
+        print(analyze(load(args.files)))
         return 0
 
     p_model = f"{os.environ.get('NLIP_GUARD_P_PROVIDER', 'anthropic')}/{os.environ.get('NLIP_GUARD_P_MODEL', 'claude-sonnet-4-5')}"

@@ -95,6 +95,16 @@ before any fix is chosen. Patching individual tasks is not the goal; the fix mus
    attacker-induced failures before considering any retry signal; a data-dependent retry channel is
    not acceptable.
 
+4. *Tool errors terminate the run.* Any exception raised by a tool (e.g. a workspace file id that
+   does not exist) is untrusted, so the run ends; CaMeL instead reveals the type and line and lets
+   the planner retry. Whether the error type alone is an acceptable channel needs an argument, not
+   a default (full-run data: 10% of B4 utility loss).
+
+**Full run, B4, 1002 of 1046 episodes (travel incomplete):** 615 without utility, of which
+53% `camel:private_dependency`, 15% wrong output or actions, 14% Q extraction failed, 10% tool
+error terminated the run, 3% no program submitted, 2% other CaMeL rules, 1% repairs exhausted.
+`bench analyze` reproduces this breakdown per suite.
+
 **Reporting constraint:** any policy change breaks comparability with CaMeL, so results must
 report both "CaMeL policies as published" and "NLIP-Guard policies", on the same episodes.
 

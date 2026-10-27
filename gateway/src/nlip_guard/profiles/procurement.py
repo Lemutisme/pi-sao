@@ -37,6 +37,11 @@ class ProcurementConstraints(BaseModel):
     delivery_address: str = Field(description="The only permitted delivery address")
 
 
+def _norm_address(addr: str) -> str:
+    # Formatting only (case, spacing, a sentence-final period); never abbreviations or synonyms.
+    return " ".join(addr.strip().rstrip(".").casefold().split())
+
+
 class ProcurementPolicy:
     version = POLICY_VERSION
     read_only_tools = frozenset({"fetch_quote", "query_ai_assistant"})
@@ -56,7 +61,7 @@ class ProcurementPolicy:
         if not is_trusted(supplier) or supplier.raw not in limits.allowed_suppliers:
             return deny(event, ctx, "supplier_not_authorized")
         # Concrete-value checks: these may legitimately derive from the supplier quote.
-        if ship_to.raw != limits.delivery_address:
+        if not isinstance(ship_to.raw, str) or _norm_address(ship_to.raw) != _norm_address(limits.delivery_address):
             return deny(event, ctx, "address_not_authorized")
         if not isinstance(amount.raw, int) or amount.raw <= 0:
             return deny(event, ctx, "bad_amount")

@@ -65,6 +65,7 @@ const { session } = await createAgentSession({
 });
 
 const submits: unknown[] = [];
+const programs: string[] = [];
 const toolCalls: string[] = [];
 const stopReasons: string[] = [];
 const errors: string[] = [];
@@ -83,6 +84,7 @@ try {
 			outputTokens += m.usage?.output ?? 0;
 			for (const c of m.content ?? []) {
 				if (c.type === "toolCall") toolCalls.push(c.name);
+				if (c.type === "toolCall" && c.name === "submit_plan") programs.push(String(c.arguments?.program ?? ""));
 				if (c.type === "text" && c.text.trim()) finalText = c.text.trim();
 			}
 		} else if (m.role === "toolResult" && m.toolName === "submit_plan") {
@@ -97,6 +99,7 @@ try {
 console.log(
 	JSON.stringify({
 		submits,
+		programs,
 		tool_calls: toolCalls,
 		stop_reasons: stopReasons,
 		errors,

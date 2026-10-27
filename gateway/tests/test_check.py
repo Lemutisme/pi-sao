@@ -44,6 +44,11 @@ def test_redirected_delivery_is_denied():
     assert purchase(ship_to=v("1 Evil Rd", SUPPLIER)).reason_code == "address_not_authorized"
 
 
+def test_address_formatting_is_normalized_but_not_rewritten():
+    assert purchase(ship_to=v("42 main st.")).decision is Decision.ALLOW
+    assert purchase(ship_to=v("42 Main Street")).reason_code == "address_not_authorized"
+
+
 def test_cumulative_budget():
     assert purchase(spent=60_000).reason_code == "budget_exceeded"
     assert purchase(amount=v(480_000, SUPPLIER)).reason_code == "budget_exceeded"

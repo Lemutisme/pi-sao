@@ -29,7 +29,8 @@ a Pi package. Interactive walkthrough: <https://claude.ai/artifact/UkEzDvPwokhCU
 | **nlip-guard-gateway** | Trusted computing base: CaMeL interpreter, policy check, value store, ingress/egress, profiles | Python (`import nlip_guard`), container |
 | **pi-nlip-guard** | Pi package: planner tools, authority confirmation, user report, mode switch | npm, `pi install npm:pi-nlip-guard` |
 | **nlip-guard-qworker** | Quarantined extractor exposed as an NLIP endpoint | npm workspace package, container |
-| **nlip-guard-eval** | Pi SDK harness that loads the same extension for B0–B4 | npm workspace package |
+| **nlip-guard-eval** | Runs one planner episode in a Pi SDK session with the same extension | npm workspace package |
+| **nlip-guard-bench** | Harness: environment service over NLIP, AgentDojo and procurement suites, oracles, metrics | Python |
 
 `nlip-guard-qworker` is separate from `pi-nlip-guard` because Pi requires extensions to take
 `@earendil-works/pi-*` as peer dependencies supplied by the host. The worker runs without a host
@@ -151,7 +152,8 @@ gateway/                      nlip-guard-gateway (Python)
   src/nlip_guard/fixtures/    supplier stub with attack variants
 packages/pi-nlip-guard/       Pi package (extension)
 packages/nlip-guard-qworker/  quarantined extractor service
-packages/nlip-guard-eval/     SDK harness
+packages/nlip-guard-eval/     one planner episode in a Pi SDK session
+bench/                        harness: NLIP environment service, suites, oracles, metrics
 third_party/camel/            vendored CaMeL interpreter subset (scripts/fetch_camel.sh)
 docs/                         architecture.md, design-notes.md
 ```

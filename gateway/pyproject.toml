@@ -1,0 +1,31 @@
+[project]
+name = "nlip-guard-gateway"
+version = "0.1.0"
+description = "Trusted executor: CaMeL interpreter + NLIP ingress/egress + pluggable security function"
+requires-python = ">=3.11"
+dependencies = [
+    "camel-vendored",          # ../third_party/camel (scripts/fetch_camel.sh)
+    "nlip-sdk==0.1.3",
+    "nlip-server==0.1.3",      # only for the supplier fixture; the gateway routes are our own
+    "fastapi>=0.115,<1",
+    "uvicorn>=0.30",
+    "httpx>=0.27",
+    "pydantic>=2.11",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.uv.sources]
+camel-vendored = { path = "../third_party/camel", editable = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/nlip_guard"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

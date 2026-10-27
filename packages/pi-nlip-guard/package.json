@@ -1,0 +1,36 @@
+{
+	"name": "pi-nlip-guard",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Pi package for NLIP-Guard: the planner writes a program over opaque handles; a trusted gateway enforces provenance and user authority",
+	"type": "module",
+	"keywords": ["pi-package", "nlip", "prompt-injection", "camel", "information-flow"],
+	"exports": {
+		".": "./src/extension/index.ts",
+		"./gateway-client": "./src/gateway-client.ts",
+		"./nlip": "./src/nlip.ts"
+	},
+	"pi": {
+		"extensions": ["./src/extension/index.ts"]
+	},
+	"scripts": {
+		"typecheck": "tsc --noEmit -p ."
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-ai": "*",
+		"@earendil-works/pi-coding-agent": "*",
+		"@earendil-works/pi-tui": "*",
+		"typebox": "*"
+	},
+	"devDependencies": {
+		"@earendil-works/pi-ai": "1.4.0",
+		"@earendil-works/pi-coding-agent": "1.4.0",
+		"@earendil-works/pi-tui": "1.4.0",
+		"@types/node": "^24",
+		"typebox": "1.3.27",
+		"typescript": "^5.9"
+	},
+	"engines": {
+		"node": ">=22.19.0"
+	}
+}

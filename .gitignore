@@ -1,0 +1,9 @@
+node_modules/
+.venv/
+__pycache__/
+.pytest_cache/
+*.db
+dist/
+
+# Paper draft ("Unpublished working draft. Not for distribution."); keep out of the repo
+_CS598SAO__Project*.pdf

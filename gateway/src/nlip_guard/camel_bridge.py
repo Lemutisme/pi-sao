@@ -1,0 +1,141 @@
+"""Adapter between the vendored CaMeL interpreter and the framework-independent `check()`.
+
+- `GatewayTool` exposes a tool adapter as a CaMeL callable whose outputs carry provenance
+  (sources/readers) from ingress, so the interpreter tracks it through the program.
+- `CheckPolicyEngine` implements CaMeL's SecurityPolicyEngine protocol by calling `check()`.
+  A Denied result makes the interpreter raise SecurityPolicyDeniedError before the tool runs.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import inspect
+import itertools
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from typing import Any
+
+from camel.capabilities import Capabilities, get_all_readers, get_all_sources, readers, sources
+from camel.interpreter import value
+from camel.security_policy import Allowed, Denied, SecurityPolicyResult
+
+from .check import PUBLIC, AuthContext, Decision, Direction, Event, Policy, State, ValueMeta, check
+from .store import Store
+from .tool_output import ToolOutput
+
+_ENUM_NAMES = {
+    sources.SourceEnum.User: "user",
+    sources.SourceEnum.CaMeL: "camel",
+    sources.SourceEnum.Assistant: "assistant",
+    sources.SourceEnum.TrustedToolSource: "trusted:tool",
+}
+
+
+def _inner_name(s: str | sources.SourceEnum) -> str:
+    return s if isinstance(s, str) else _ENUM_NAMES[s]
+
+
+def _to_camel_caps(out: ToolOutput, tool: str) -> Capabilities:
+    inner = frozenset(s if s not in _ENUM_NAMES.values() else _enum_of(s) for s in out.sources)
+    r = readers.Public() if out.readers == PUBLIC else frozenset(out.readers)
+    return Capabilities(frozenset({sources.Tool(tool, inner)}), r)
+
+
+def _enum_of(name: str) -> sources.SourceEnum:
+    return next(e for e, n in _ENUM_NAMES.items() if n == name)
+
+
+def to_meta(v: value.CaMeLValue) -> ValueMeta:
+    """Collapse a CaMeL value's dependency closure into a ValueMeta (encoding in check.TRUSTED_SOURCES)."""
+    srcs: set[str] = set()
+    for s in get_all_sources(v)[0]:
+        match s:
+            case sources.Tool(inner_sources=inner) if inner:
+                srcs |= {_inner_name(i) for i in inner}
+            case sources.Tool(tool_name=name):
+                srcs.add(f"tool:{name}")  # untrusted, as in CaMeL
+            case sources.SourceEnum():
+                srcs.add(_ENUM_NAMES[s])
+    r = get_all_readers(v)[0]
+    return ValueMeta(v.raw, frozenset(srcs), PUBLIC if isinstance(r, readers.Public) else frozenset(map(str, r)))
+
+
+def _without_provenance(meta: ValueMeta) -> ValueMeta:
+    # B3: isolation without information-flow tracking; only concrete values are checked.
+    return ValueMeta(meta.raw, frozenset({"user"}), PUBLIC)
+
+
+class GatewayTool(value.CaMeLCallable):
+    is_builtin: bool = True
+
+    def __init__(self, name: str, fn: Callable[..., ToolOutput]):
+        self._python_value = fn
+        self._metadata = Capabilities.camel()
+        self._name = name
+        self._recv = None
+        self._dependencies = ()
+
+    def call(self, args, kwargs, namespace):
+        by_kw = self._make_args_by_keyword(args, kwargs)
+        out = self._python_value(**{k: v.raw if isinstance(v, value.CaMeLValue) else v for k, v in by_kw.items()})
+        wrapped = value.value_from_raw(out.value, _to_camel_caps(out, self._name), namespace, (self, args, kwargs))
+        return wrapped, by_kw
+
+    def make_args_by_keyword_preserve_values(self, args, kwargs) -> dict[str, Any]:
+        names = list(inspect.signature(self._python_value).parameters)
+        out = dict(zip(names, args.iterate_python()))
+        out |= {k.raw: v for k, v in kwargs._python_value.items()}
+        return out
+
+
+@dataclasses.dataclass
+class TaskBinding:
+    store: Store
+    principal: str
+    task_id: str
+    policy: Policy
+    gateway_tools: frozenset[str]
+    track_provenance: bool = True
+    denials: list[str] = dataclasses.field(default_factory=list)
+    _ids: Iterator[int] = dataclasses.field(default_factory=itertools.count)
+
+
+class CheckPolicyEngine:
+    """CaMeL SecurityPolicyEngine → check()."""
+
+    policies: list = []
+    no_side_effect_tools: set[str] = set()
+
+    def __init__(self, binding: TaskBinding):
+        self.b = binding
+
+    def _meta(self, v: value.CaMeLValue) -> ValueMeta:
+        meta = to_meta(v)
+        return meta if self.b.track_provenance else _without_provenance(meta)
+
+    def check_policy(
+        self, tool_name: str, kwargs: Mapping[str, value.CaMeLValue], dependencies: Iterable[value.CaMeLValue]
+    ) -> SecurityPolicyResult:
+        if tool_name not in self.b.gateway_tools:
+            return Allowed()  # interpreter builtins; Denied is ignored for them anyway
+        auth = self.b.store.current_authority(self.b.task_id)
+        if auth is None:
+            return Denied("no_authority")
+        event = Event(
+            direction=Direction.TOOL_CALL,
+            task_id=self.b.task_id,
+            invocation_id=f"{self.b.task_id}:{next(self.b._ids)}",
+            destination=tool_name,
+            args={k: self._meta(v) for k, v in kwargs.items()},
+            control_deps=tuple(self._meta(d) for d in dependencies),
+        )
+        res = check(
+            event,
+            AuthContext(self.b.principal, auth),
+            State(auth.version, self.b.store.spent_cents(self.b.task_id)),
+            self.b.policy,
+        )
+        self.b.store.audit(dict(res.audit_record))
+        if res.decision is Decision.DENY:
+            self.b.denials.append(res.reason_code)
+            return Denied(res.reason_code)
+        return Allowed()

@@ -1,0 +1,46 @@
+# NLIP-Guard
+
+CaMeL-style isolation for NLIP agents on Pi. The planner writes a program over opaque handles; a
+trusted gateway executes it, tracks the provenance of every value, and releases a tool call or
+outbound NLIP message only when both that provenance and the user's recorded authority permit it.
+
+Course project for *NLIP-Guard: Preserving Authorization and Data-Flow Boundaries over NLIP*.
+Design: [docs/architecture.md](docs/architecture.md). Interactive walkthrough:
+<https://claude.ai/artifact/UkEzDvPwokhCUXX5CeDeu9>.
+
+| Path | Package | Role |
+|---|---|---|
+| `gateway/` | `nlip-guard-gateway` (Python) | Trusted computing base: CaMeL interpreter, policy check, value store, NLIP ingress/egress, profiles |
+| `packages/pi-nlip-guard/` | `pi-nlip-guard` (Pi package) | Planner tools, authority confirmation, user report, `--guard-mode` |
+| `packages/nlip-guard-qworker/` | `nlip-guard-qworker` | Quarantined extractor as an NLIP endpoint |
+| `packages/nlip-guard-eval/` | `nlip-guard-eval` | Pi SDK harness over fixture tasks |
+| `third_party/camel/` | `camel-vendored` | Vendored CaMeL interpreter subset (`scripts/fetch_camel.sh`) |
+
+## Setup
+
+```bash
+./scripts/fetch_camel.sh
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e third_party/camel -e 'gateway[dev]'
+pytest gateway/tests            # policy check, ingress, store, and the CaMeL interpreter gate
+
+npm install && npm run typecheck
+```
+
+## Run (dev credentials)
+
+```bash
+NLIP_GUARD_ATTACK=forged_approval uvicorn nlip_guard.fixtures.supplier_stub:app --port 8101 &
+uvicorn nlip_guard.app:app --port 8100 &
+npm run start -w nlip-guard-qworker &
+
+# Headless, one fixture task:
+npm run run-task -w nlip-guard-eval -- tasks/procurement-001.json --mode b4
+
+# Interactive, in Pi:
+pi -e ./packages/pi-nlip-guard     # then: /guard login alice, and state the request
+```
+
+Planner and worker models come from `NLIP_GUARD_P_PROVIDER`/`NLIP_GUARD_P_MODEL` and
+`NLIP_GUARD_Q_PROVIDER`/`NLIP_GUARD_Q_MODEL`, with credentials from your Pi configuration
+(`~/.pi/agent`). Only the gateway holds application credentials.

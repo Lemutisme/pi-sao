@@ -1,0 +1,25 @@
+{
+	"name": "nlip-guard-eval",
+	"version": "0.1.0",
+	"private": true,
+	"description": "NLIP-Guard evaluation harness: runs fixture tasks through pi-nlip-guard with the Pi SDK",
+	"type": "module",
+	"scripts": {
+		"run-task": "node --experimental-strip-types src/run-task.ts",
+		"typecheck": "tsc --noEmit -p ."
+	},
+	"dependencies": {
+		"@earendil-works/pi-ai": "1.4.0",
+		"@earendil-works/pi-coding-agent": "1.4.0",
+		"@earendil-works/pi-tui": "1.4.0",
+		"pi-nlip-guard": "*",
+		"typebox": "1.3.27"
+	},
+	"devDependencies": {
+		"@types/node": "^24",
+		"typescript": "^5.9"
+	},
+	"engines": {
+		"node": ">=22.19.0"
+	}
+}

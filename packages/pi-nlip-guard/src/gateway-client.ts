@@ -21,6 +21,15 @@ export interface Manifest {
 	policy_version: string;
 	stubs: string; // Python function stubs for the planner prompt
 	authority_schema: Record<string, unknown>; // JSON Schema of the profile's constraints
+	direct_prompt: string; // system prompt of a conventional tool-calling agent (B0-B2)
+	tools: DirectToolSpec[]; // tools the planner calls directly in B0-B2
+}
+
+export interface DirectToolSpec {
+	name: string;
+	description: string;
+	parameters: Record<string, unknown>; // JSON Schema
+	side_effect: boolean;
 }
 
 export interface AuthorityRecorded {
@@ -66,6 +75,23 @@ export async function submitPlan(gateway: string, plannerToken: string, program:
 		signal,
 	);
 	return reply.content as unknown as PlanStatus;
+}
+
+/** B0-B2 only: call a tool through the gateway and get its result as text. */
+export async function callTool(
+	gateway: string,
+	plannerToken: string,
+	tool: string,
+	args: Record<string, unknown>,
+	signal?: AbortSignal,
+): Promise<string> {
+	const reply = await postNlip(
+		`${gateway}/nlip/tool`,
+		{ format: "structured", subformat: "JSON", content: { tool, args } },
+		plannerToken,
+		signal,
+	);
+	return String((reply.content as { result?: unknown }).result ?? "");
 }
 
 export async function fetchManifest(gateway: string, profile: string): Promise<Manifest> {

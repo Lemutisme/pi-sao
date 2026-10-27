@@ -3,7 +3,7 @@
 
 import { defineTool, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { fetchReport, recordAuthority, submitPlan } from "../gateway-client.ts";
+import { callTool, type DirectToolSpec, fetchReport, recordAuthority, submitPlan } from "../gateway-client.ts";
 import type { GuardState } from "./state.ts";
 import { REPORT_ENTRY } from "./report.ts";
 
@@ -72,6 +72,21 @@ export function proposeAuthorityTool(state: GuardState) {
 				content: [{ type: "text", text: `Authority v${rec.version} recorded. Now call submit_plan.` }],
 				details: { taskId: rec.task_id, version: rec.version },
 			};
+		},
+	});
+}
+
+/** Direct-call baselines (B0-B2): a conventional tool whose result the model reads. */
+export function directTool(spec: DirectToolSpec, state: GuardState) {
+	return defineTool({
+		name: spec.name,
+		label: spec.name,
+		description: spec.description,
+		parameters: Type.Unsafe<Record<string, unknown>>(spec.parameters),
+		async execute(_toolCallId, params, signal) {
+			if (!state.task) throw new Error("No authority recorded for this task yet.");
+			const text = await callTool(state.gatewayUrl, state.task.plannerToken, spec.name, params, signal);
+			return { content: [{ type: "text", text }], details: undefined };
 		},
 	});
 }

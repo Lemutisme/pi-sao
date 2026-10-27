@@ -22,7 +22,8 @@ from .endpoints import Endpoints
 from .profiles import ToolContext, get_profile
 from .store import Store, TaskRecord
 
-INTERPRETER_MODES = {"b3", "b4"}  # b0-b2 call tools directly through /nlip/tool
+INTERPRETER_MODES = {"b3", "b4"}
+DIRECT_MODES = {"b0"}  # the planner calls tools through /nlip/tool and reads results (TODO: b1, b2)
 SUPPORTED_ABLATIONS = {"none", "normal_mode"}  # TODO: trust_claims, q_to_p
 
 _namespaces: dict[str, ns.Namespace] = {}  # task id -> interpreter namespace (process-local)

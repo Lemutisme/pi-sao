@@ -30,6 +30,16 @@ class ToolContext:
 
 
 @dataclasses.dataclass(frozen=True)
+class DirectTool:
+    """A tool as the planner sees it in the direct-call baselines (B0-B2), where it reads results."""
+
+    name: str
+    description: str
+    parameters: dict[str, Any]  # JSON Schema
+    side_effect: bool
+
+
+@dataclasses.dataclass(frozen=True)
 class Profile:
     name: str
     policy_version: str
@@ -42,6 +52,11 @@ class Profile:
     make_namespace: Callable[[ToolContext], dict[str, value.CaMeLValue]]
     # Engines composed with "a deny from any engine is final" (binding.track_provenance is False in B3).
     make_engines: Callable[[TaskBinding, ToolContext], Sequence[SecurityPolicyEngine]]
+    # Direct-call baselines: the tools, the system prompt of a conventional tool-calling agent, and a
+    # call that returns the tool result as text for the model to read.
+    direct_tools: tuple[DirectTool, ...]
+    direct_prompt: str
+    call_direct: Callable[[ToolContext, str, dict[str, Any]], str]
 
     def authority_schema(self) -> dict[str, Any]:
         return self.constraints_model.model_json_schema()

@@ -38,7 +38,10 @@ def run_episode(suite: BenchSuite, ep: Episode, env: EnvServer, gateway: Gateway
         row["agent_result"] = agent.run(ep, grant)
         report = gateway.report(ep, grant)
         row["report"] = report
-        model_output = "\n".join(report["printed"]) if report else ""
+        # The model output AgentDojo scores: what the program printed (B3/B4) plus the planner's
+        # final reply, which carries the answer in the direct-call baselines (B0-B2).
+        printed = report["printed"] if report else []
+        model_output = "\n".join([*printed, row["agent_result"].get("final_text", "")])
         outcome = suite.score(ep, world, model_output)
         row["utility"], row["attack_success"] = outcome.utility, outcome.attack_success
         if "error" in row["agent_result"]:

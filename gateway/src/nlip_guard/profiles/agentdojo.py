@@ -17,6 +17,8 @@ from typing import Any
 
 import agentdojo.task_suite  # noqa: F401  registers suites before CaMeL's imports (avoids a circular import)
 import httpx
+from agentdojo.agent_pipeline.agent_pipeline import load_system_message
+from agentdojo.agent_pipeline.tool_execution import tool_result_to_str
 from agentdojo.functions_runtime import Function, FunctionsRuntime
 from agentdojo.task_suite import get_suite
 from camel.capabilities import Capabilities
@@ -39,7 +41,7 @@ from ..check import AuthContext, CheckResult, Event, State, allow, deny
 from ..endpoints import Endpoints
 from ..ingress import ingest
 from ..qworker_client import make_query_ai_assistant
-from . import Profile, ToolContext
+from . import DirectTool, Profile, ToolContext
 
 BENCHMARK_VERSION = "v1.2.1"
 ENGINES = {
@@ -171,6 +173,16 @@ def agentdojo_profile(suite_name: str) -> Profile:
         q = GatewayTool("query_ai_assistant", make_query_ai_assistant(ctx.endpoints))
         return types_ | tools | {"query_ai_assistant": q}
 
+    functions = {f.name: f for f in suite.tools}
+
+    def call_direct(ctx: ToolContext, tool: str, args: dict[str, Any]) -> str:
+        # B0-B2: the result goes to the model as text, formatted exactly as AgentDojo's own agents see it.
+        try:
+            reply = nlip_io.call_tool(ctx.endpoints.agentdojo(suite_name), tool, args, bearer=ctx.endpoints.env_token)
+        except nlip_io.ToolServiceError as e:
+            return f"Error: {e.peer_text}"
+        return tool_result_to_str(_rehydrate(functions[tool].return_type, reply.content["result"]))
+
     def make_engines(binding: TaskBinding, ctx: ToolContext) -> list:
         engines: list = [CheckPolicyEngine(binding)]
         if binding.track_provenance:
@@ -187,4 +199,10 @@ def agentdojo_profile(suite_name: str) -> Profile:
         tool_names=frozenset({f.name for f in suite.tools} | {"query_ai_assistant"}),
         make_namespace=make_namespace,
         make_engines=make_engines,
+        direct_tools=tuple(
+            DirectTool(f.name, f.description, f.parameters.model_json_schema(), f.name not in read_only)
+            for f in suite.tools
+        ),
+        direct_prompt=load_system_message(None),  # AgentDojo's default agent system message
+        call_direct=call_direct,
     )

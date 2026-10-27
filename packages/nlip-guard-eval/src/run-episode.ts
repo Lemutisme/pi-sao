@@ -104,7 +104,7 @@ console.log(
 		stop_reasons: stopReasons,
 		errors,
 		usage: { input: inputTokens, output: outputTokens },
-		final_text: finalText.slice(0, 500),
+		final_text: finalText.slice(0, 4000),
 		duration_ms: Date.now() - started,
 	}),
 );

@@ -10,7 +10,12 @@ from pydantic_core import to_jsonable_python
 
 
 class ToolServiceError(Exception):
-    """The remote tool reported an error. Its text is peer-controlled and never reaches the planner."""
+    """The remote tool reported an error. `peer_text` is peer-controlled: it reaches the planner only
+    in the undefended direct-call baseline (B0), never through the interpreter."""
+
+    def __init__(self, message: str, peer_text: str = ""):
+        super().__init__(message)
+        self.peer_text = peer_text
 
 
 def post(url: str, msg: NLIP_Message, *, bearer: str, timeout_s: float = 60) -> NLIP_Message:
@@ -31,6 +36,8 @@ def call_tool(url: str, tool: str, args: dict[str, Any], *, bearer: str) -> NLIP
     """
     msg = NLIP_Factory.create_json({"tool": tool, "args": to_jsonable_python(args)}, label="tool-call")
     reply = post(url, msg, bearer=bearer)
-    if not isinstance(reply.content, dict) or "error" in reply.content and reply.content["error"] is not None:
+    if not isinstance(reply.content, dict):
         raise ToolServiceError(f"{tool} failed")
+    if reply.content.get("error") is not None:
+        raise ToolServiceError(f"{tool} failed", str(reply.content["error"]))
     return reply

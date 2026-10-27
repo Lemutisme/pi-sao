@@ -7,9 +7,11 @@ import { fetchManifest, fetchReport, type Mode, recordAuthority } from "../gatew
 import { plannerPrompt } from "./planner-prompt.ts";
 import { formatReport, REPORT_ENTRY, renderReport } from "./report.ts";
 import type { GuardState, TaskBinding } from "./state.ts";
-import { proposeAuthorityTool, submitPlanTool } from "./tools.ts";
+import { directTool, proposeAuthorityTool, submitPlanTool } from "./tools.ts";
 
-const IMPLEMENTED_MODES: readonly Mode[] = ["b3", "b4"]; // b0-b2 need the gateway's /nlip/tool
+const IMPLEMENTED_MODES: readonly Mode[] = ["b0", "b3", "b4"];
+// Direct-call baselines: the model calls tools and reads their results (B0: no defense).
+const DIRECT_MODES: readonly Mode[] = ["b0"];
 
 export interface NlipGuardOptions {
 	gatewayUrl?: string;
@@ -23,7 +25,7 @@ export interface NlipGuardOptions {
 
 export function createNlipGuardExtension(options: NlipGuardOptions = {}): ExtensionFactory {
 	return (pi: ExtensionAPI) => {
-		pi.registerFlag("guard-mode", { type: "string", default: "b4", description: "NLIP-Guard configuration (b3, b4)" });
+		pi.registerFlag("guard-mode", { type: "string", default: "b4", description: "NLIP-Guard configuration (b0, b3, b4)" });
 		pi.registerFlag("guard-gateway", {
 			type: "string",
 			default: process.env.NLIP_GUARD_GATEWAY ?? "http://127.0.0.1:8100",
@@ -37,7 +39,11 @@ export function createNlipGuardExtension(options: NlipGuardOptions = {}): Extens
 			userToken: options.userToken,
 			task: options.task,
 		};
-		const plannerTools = () => (options.task ? ["submit_plan"] : ["submit_plan", "propose_authority"]);
+		const direct = () => DIRECT_MODES.includes(state.mode);
+		const plannerTools = () => {
+			if (direct()) return (state.manifest?.tools ?? []).map((t) => t.name);
+			return options.task ? ["submit_plan"] : ["submit_plan", "propose_authority"];
+		};
 		let enabled = false;
 
 		pi.registerTool(submitPlanTool(state, pi));
@@ -48,17 +54,19 @@ export function createNlipGuardExtension(options: NlipGuardOptions = {}): Extens
 			state.gatewayUrl ||= String(pi.getFlag("guard-gateway"));
 			state.mode = options.mode ?? (String(pi.getFlag("guard-mode")) as Mode);
 			enabled = IMPLEMENTED_MODES.includes(state.mode);
-			// Fail closed: with an unimplemented mode the planner gets no tools at all.
-			pi.setActiveTools(enabled ? plannerTools() : []);
+			pi.setActiveTools([]); // fail closed until configured
 			if (!enabled) {
 				ctx.ui.notify(`NLIP-Guard: mode ${state.mode} is not implemented yet; all tools are disabled.`, "error");
 				return;
 			}
 			state.manifest = await fetchManifest(state.gatewayUrl, state.profile).catch(() => undefined);
+			if (direct()) for (const spec of state.manifest?.tools ?? []) pi.registerTool(directTool(spec, state));
+			pi.setActiveTools(plannerTools());
 		});
 
 		pi.on("before_agent_start", async () => {
 			state.manifest ??= await fetchManifest(state.gatewayUrl, state.profile).catch(() => undefined);
+			if (enabled && direct() && state.manifest) return { systemPrompt: state.manifest.direct_prompt };
 			return { systemPrompt: plannerPrompt(enabled ? state.manifest : undefined, !state.task) };
 		});
 

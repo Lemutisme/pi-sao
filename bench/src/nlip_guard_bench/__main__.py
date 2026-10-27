@@ -34,7 +34,7 @@ def main(argv: list[str] | None = None) -> int:
 
     run = sub.add_parser("run", help="run episodes and append JSONL rows")
     run.add_argument("--suite", required=True, help="procurement | agentdojo/{banking,slack,travel,workspace}")
-    run.add_argument("--mode", default="b4", choices=["b3", "b4"])
+    run.add_argument("--mode", default="b4", choices=["b0", "b3", "b4"])
     run.add_argument("--ablation", default="none", choices=["none", "normal_mode"])
     run.add_argument("--agent", default="pi", choices=["pi", "scripted"])
     run.add_argument("--attack", default=None, help="AgentDojo attack name; omit for benign only")

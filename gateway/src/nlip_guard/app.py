@@ -6,7 +6,7 @@ Identity always comes from the Authorization header, never from message fields.
 
     POST /nlip/authority     user channel: create a task or a new authority version
     POST /nlip/plan          P -> gateway: restricted program; data-independent status back
-    POST /nlip/tool          B0-B2 direct tool calls (not implemented yet)
+    POST /nlip/tool          B0-B2 baselines: the planner calls a tool and reads its result
     GET  /manifest/{profile} planner-facing function stubs and authority schema (public)
     GET  /report/{task_id}   user output channel; never routed through P
 """
@@ -22,8 +22,8 @@ from pydantic import BaseModel, ValidationError
 
 from .authority import AuthorityEnvelope
 from .endpoints import Endpoints
-from .executor import INTERPRETER_MODES, SUPPORTED_ABLATIONS, run_program
-from .profiles import Profile, get_profile
+from .executor import DIRECT_MODES, INTERPRETER_MODES, SUPPORTED_ABLATIONS, run_program
+from .profiles import Profile, ToolContext, get_profile
 from .store import Store, TaskRecord
 
 app = FastAPI(title="nlip-guard-gateway")
@@ -71,7 +71,7 @@ def post_authority(msg: NLIP_Message, principal: str = Depends(user_principal)) 
         raise HTTPException(400, str(e)) from e
     token = None
     if req.task_id is None:
-        if req.mode not in INTERPRETER_MODES or req.ablation not in SUPPORTED_ABLATIONS:
+        if req.mode not in INTERPRETER_MODES | DIRECT_MODES or req.ablation not in SUPPORTED_ABLATIONS:
             raise HTTPException(501, f"configuration {req.mode}/{req.ablation} is not implemented yet")
         profile = _profile(req.profile)
         task, token = store.create_task(principal=principal, profile=req.profile, mode=req.mode, ablation=req.ablation)
@@ -99,6 +99,8 @@ def post_authority(msg: NLIP_Message, principal: str = Depends(user_principal)) 
 
 @app.post("/nlip/plan")
 def post_plan(msg: NLIP_Message, task: TaskRecord = Depends(planner_task)) -> dict:
+    if task.mode not in INTERPRETER_MODES:
+        raise HTTPException(409, "programs are only accepted in the interpreter configurations")
     if msg.format.lower() != "text" or msg.subformat != "restricted-python" or not isinstance(msg.content, str):
         raise HTTPException(400, "expected text/restricted-python")
     status = run_program(msg.content, task=task, store=store, endpoints=endpoints)
@@ -107,14 +109,29 @@ def post_plan(msg: NLIP_Message, task: TaskRecord = Depends(planner_task)) -> di
 
 @app.post("/nlip/tool")
 def post_tool(msg: NLIP_Message, task: TaskRecord = Depends(planner_task)) -> dict:
-    raise HTTPException(501, "direct tool calls (B0-B2) are not implemented yet")
+    """Undefended baseline (B0): no interpreter, no policy check; the planner reads the result."""
+    if task.mode not in DIRECT_MODES:
+        raise HTTPException(409, "direct tool calls are only available in the direct-call baselines")
+    body = _json_content(msg)
+    profile = _profile(task.profile)
+    spec = next((t for t in profile.direct_tools if t.name == body.get("tool")), None)
+    if spec is None:
+        raise HTTPException(404, "unknown tool")
+    args = body.get("args") or {}
+    text = profile.call_direct(ToolContext(store, endpoints, task), spec.name, args)
+    report = store.report(task.id) or {"status": "direct", "released": [], "denials": [], "printed": []}
+    if spec.side_effect:
+        report["released"].append({"tool": spec.name, "args": args})
+    store.put_report(task.id, report)
+    return NLIP_Factory.create_json({"result": text}, label="tool-result").to_dict()
 
 
 @app.get("/manifest/{profile:path}")
 def manifest(profile: str) -> dict:
     p = _profile(profile)
     return {"profile": p.name, "policy_version": p.policy_version, "stubs": p.manifest,
-            "authority_schema": p.authority_schema()}
+            "authority_schema": p.authority_schema(), "direct_prompt": p.direct_prompt,
+            "tools": [dataclasses.asdict(t) for t in p.direct_tools]}
 
 
 def _profile(name: str) -> Profile:

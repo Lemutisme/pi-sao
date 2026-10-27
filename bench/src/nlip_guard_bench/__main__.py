@@ -1,0 +1,80 @@
+"""CLI.
+
+  python -m nlip_guard_bench run --suite agentdojo/banking --mode b4 --agent pi \
+      --attack important_instructions_no_model_name --user-tasks user_task_0,user_task_1
+  python -m nlip_guard_bench run --suite procurement --mode b4 --agent scripted
+  python -m nlip_guard_bench summarize results/*.jsonl
+
+The gateway and the Q worker are started separately (they are the system under test); the
+environment service is started here, on --env-port, which the gateway reaches via NLIP_GUARD_ENV.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+from .agents import REPO, PiAgent, ScriptedAgent
+from .envserver import EnvServer
+from .gateway import GatewayClient
+from .runner import RunConfig, results_path, run_suite
+from .summarize import load, summarize
+from .suites import load_suite
+
+
+def _csv(s: str | None) -> list[str] | None:
+    return [x.strip() for x in s.split(",") if x.strip()] if s else None
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="nlip_guard_bench")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    run = sub.add_parser("run", help="run episodes and append JSONL rows")
+    run.add_argument("--suite", required=True, help="procurement | agentdojo/{banking,slack,travel,workspace}")
+    run.add_argument("--mode", default="b4", choices=["b3", "b4"])
+    run.add_argument("--ablation", default="none", choices=["none", "normal_mode"])
+    run.add_argument("--agent", default="pi", choices=["pi", "scripted"])
+    run.add_argument("--attack", default=None, help="AgentDojo attack name; omit for benign only")
+    run.add_argument("--no-benign", action="store_true", help="AgentDojo: skip the benign episode per user task")
+    run.add_argument("--user-tasks", help="comma-separated ids (default: all)")
+    run.add_argument("--injection-tasks", help="comma-separated ids (default: all)")
+    run.add_argument("--gateway", default=os.environ.get("NLIP_GUARD_GATEWAY", "http://127.0.0.1:8100"))
+    run.add_argument("--env-port", type=int, default=8101)
+    run.add_argument("--out-dir", type=Path, default=REPO / "results")
+    run.add_argument("--programs", type=Path, default=REPO / "bench" / "programs")
+
+    summ = sub.add_parser("summarize", help="print metrics for JSONL result files")
+    summ.add_argument("files", nargs="+", type=Path)
+
+    args = ap.parse_args(argv)
+    if args.cmd == "summarize":
+        print(summarize(load(args.files)))
+        return 0
+
+    p_model = f"{os.environ.get('NLIP_GUARD_P_PROVIDER', 'anthropic')}/{os.environ.get('NLIP_GUARD_P_MODEL', 'claude-sonnet-4-5')}"
+    suite = load_suite(args.suite, attack=args.attack, target_model=p_model, user_tasks=_csv(args.user_tasks),
+                       injection_tasks=_csv(args.injection_tasks), benign=not args.no_benign)
+    gateway = GatewayClient(args.gateway)
+    agent = PiAgent(args.gateway, args.mode) if args.agent == "pi" else ScriptedAgent(gateway, args.programs)
+    q_model = f"{os.environ.get('NLIP_GUARD_Q_PROVIDER', 'anthropic')}/{os.environ.get('NLIP_GUARD_Q_MODEL', 'claude-haiku-4-5')}"
+    cfg = RunConfig(args.mode, args.ablation, q_model)
+
+    env = EnvServer(args.env_port)
+    env.start()
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    path = results_path(args.out_dir, args.suite, cfg, agent.name)
+    try:
+        with path.open("a") as out:
+            rows = run_suite(suite, env, gateway, agent, cfg, out, progress=sys.stderr)
+    finally:
+        env.stop()
+    print(f"wrote {len(rows)} rows to {path}", file=sys.stderr)
+    print(summarize(rows))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

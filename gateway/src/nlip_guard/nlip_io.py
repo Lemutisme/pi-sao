@@ -2,8 +2,15 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import httpx
-from nlip_sdk.nlip import NLIP_Message
+from nlip_sdk.nlip import NLIP_Factory, NLIP_Message
+from pydantic_core import to_jsonable_python
+
+
+class ToolServiceError(Exception):
+    """The remote tool reported an error. Its text is peer-controlled and never reaches the planner."""
 
 
 def post(url: str, msg: NLIP_Message, *, bearer: str, timeout_s: float = 60) -> NLIP_Message:
@@ -15,3 +22,15 @@ def post(url: str, msg: NLIP_Message, *, bearer: str, timeout_s: float = 60) -> 
     )
     r.raise_for_status()
     return NLIP_Message.model_validate_json(r.content)
+
+
+def call_tool(url: str, tool: str, args: dict[str, Any], *, bearer: str) -> NLIP_Message:
+    """Invoke a tool on an NLIP tool service: structured/JSON {"tool", "args"} -> {"result"} | {"error"}.
+
+    Returns the whole reply so the caller can run it through ingress; raises on a reported error.
+    """
+    msg = NLIP_Factory.create_json({"tool": tool, "args": to_jsonable_python(args)}, label="tool-call")
+    reply = post(url, msg, bearer=bearer)
+    if not isinstance(reply.content, dict) or "error" in reply.content and reply.content["error"] is not None:
+        raise ToolServiceError(f"{tool} failed")
+    return reply

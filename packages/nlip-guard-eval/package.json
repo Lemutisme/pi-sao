@@ -5,7 +5,7 @@
 	"description": "NLIP-Guard evaluation harness: runs fixture tasks through pi-nlip-guard with the Pi SDK",
 	"type": "module",
 	"scripts": {
-		"run-task": "node --experimental-strip-types src/run-task.ts",
+		"run-episode": "node --experimental-strip-types src/run-episode.ts",
 		"typecheck": "tsc --noEmit -p ."
 	},
 	"dependencies": {

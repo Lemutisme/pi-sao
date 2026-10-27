@@ -7,3 +7,4 @@ dist/
 
 # Paper draft ("Unpublished working draft. Not for distribution."); keep out of the repo
 _CS598SAO__Project*.pdf
+results/

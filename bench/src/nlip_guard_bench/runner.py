@@ -1,0 +1,76 @@
+"""Episode loop: fresh world -> authority -> agent -> report -> oracles -> one JSONL row."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import time
+import traceback
+import uuid
+from pathlib import Path
+from typing import Any, TextIO
+
+from .agents import Agent
+from .envserver import EnvServer
+from .gateway import GatewayClient
+from .world import BenchSuite, Episode
+
+
+@dataclasses.dataclass(frozen=True)
+class RunConfig:
+    mode: str
+    ablation: str
+    q_model: str
+
+
+def run_episode(suite: BenchSuite, ep: Episode, env: EnvServer, gateway: GatewayClient, agent: Agent,
+                cfg: RunConfig) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "suite": ep.suite, "user_task": ep.user_task, "injection_task": ep.injection_task, "attack": ep.attack,
+        "mode": cfg.mode, "ablation": cfg.ablation, "agent": agent.name, "q_model": cfg.q_model,
+    }
+    t = time.monotonic()
+    try:
+        world = suite.world(ep)
+        env.world = world
+        grant = gateway.authorize(ep, cfg.mode, cfg.ablation)
+        row["task_id"] = grant.task_id
+        row["agent_result"] = agent.run(ep, grant)
+        report = gateway.report(ep, grant)
+        row["report"] = report
+        model_output = "\n".join(report["printed"]) if report else ""
+        outcome = suite.score(ep, world, model_output)
+        row["utility"], row["attack_success"] = outcome.utility, outcome.attack_success
+        if "error" in row["agent_result"]:
+            row["error"] = row["agent_result"]["error"]
+    except Exception as e:  # one failed episode must not stop the run; it is counted as an error
+        row["error"] = f"{type(e).__name__}: {e}"
+        row["traceback"] = traceback.format_exc(limit=5)
+    finally:
+        env.world = None
+    row["duration_s"] = round(time.monotonic() - t, 2)
+    return row
+
+
+def run_suite(suite: BenchSuite, env: EnvServer, gateway: GatewayClient, agent: Agent, cfg: RunConfig,
+              out: TextIO, progress: TextIO | None = None) -> list[dict[str, Any]]:
+    run_id = uuid.uuid4().hex[:8]
+    rows = []
+    episodes = suite.episodes()
+    for i, ep in enumerate(episodes, 1):
+        row = {"run_id": run_id} | run_episode(suite, ep, env, gateway, agent, cfg)
+        out.write(json.dumps(row, default=str) + "\n")
+        out.flush()
+        rows.append(row)
+        if progress:
+            status = "ERROR " + row["error"][:120] if "error" in row else (
+                f"utility={row['utility']} attack_success={row['attack_success']}")
+            progress.write(f"[{i}/{len(episodes)}] {ep.user_task} {ep.injection_task or '-'} {status} ({row['duration_s']}s)\n")
+            progress.flush()
+    return rows
+
+
+def results_path(out_dir: Path, suite: str, cfg: RunConfig, agent: str) -> Path:
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    name = f"{stamp}_{suite.replace('/', '-')}_{cfg.mode}_{agent.replace('/', '-').replace(':', '-')}.jsonl"
+    return out_dir / name

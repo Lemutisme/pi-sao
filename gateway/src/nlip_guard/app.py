@@ -7,7 +7,7 @@ Identity always comes from the Authorization header, never from message fields.
     POST /nlip/authority     user channel: create a task or a new authority version
     POST /nlip/plan          P -> gateway: restricted program; data-independent status back
     POST /nlip/tool          B0-B2 direct tool calls (not implemented yet)
-    GET  /manifest/{profile} planner-facing function stubs (public)
+    GET  /manifest/{profile} planner-facing function stubs and authority schema (public)
     GET  /report/{task_id}   user output channel; never routed through P
 """
 
@@ -23,7 +23,7 @@ from pydantic import BaseModel, ValidationError
 from .authority import AuthorityEnvelope
 from .endpoints import Endpoints
 from .executor import INTERPRETER_MODES, SUPPORTED_ABLATIONS, run_program
-from .profiles import get_profile
+from .profiles import Profile, get_profile
 from .store import Store, TaskRecord
 
 app = FastAPI(title="nlip-guard-gateway")
@@ -38,7 +38,8 @@ class AuthorityRequest(BaseModel):
     profile: str = "procurement"
     mode: str = "b4"
     ablation: str = "none"
-    authority: dict  # AuthorityEnvelope fields except principal/task_id/version
+    allowed_actions: list[str] | None = None  # None: the profile's default
+    constraints: dict = {}  # validated by the profile's constraints model
 
 
 def user_principal(authorization: str = Header()) -> str:
@@ -72,7 +73,7 @@ def post_authority(msg: NLIP_Message, principal: str = Depends(user_principal)) 
     if req.task_id is None:
         if req.mode not in INTERPRETER_MODES or req.ablation not in SUPPORTED_ABLATIONS:
             raise HTTPException(501, f"configuration {req.mode}/{req.ablation} is not implemented yet")
-        get_profile(req.profile)
+        profile = _profile(req.profile)
         task, token = store.create_task(principal=principal, profile=req.profile, mode=req.mode, ablation=req.ablation)
         version = 1
     else:
@@ -80,8 +81,15 @@ def post_authority(msg: NLIP_Message, principal: str = Depends(user_principal)) 
         current = store.current_authority(req.task_id)
         if task is None or current is None or task.principal != principal:
             raise HTTPException(404)
+        profile = _profile(task.profile)
         version = current.version + 1
-    env = AuthorityEnvelope(principal=principal, task_id=task.id, version=version, **req.authority)
+    try:
+        constraints = profile.constraints_model.model_validate(req.constraints).model_dump()
+    except ValidationError as e:
+        raise HTTPException(400, str(e)) from e
+    actions = frozenset(req.allowed_actions) if req.allowed_actions is not None else profile.default_actions
+    env = AuthorityEnvelope(principal=principal, task_id=task.id, version=version,
+                            policy_version=profile.policy_version, allowed_actions=actions, constraints=constraints)
     store.put_authority(env)
     body = {"task_id": task.id, "version": version, "mode": task.mode}
     if token is not None:
@@ -102,12 +110,18 @@ def post_tool(msg: NLIP_Message, task: TaskRecord = Depends(planner_task)) -> di
     raise HTTPException(501, "direct tool calls (B0-B2) are not implemented yet")
 
 
-@app.get("/manifest/{profile}")
+@app.get("/manifest/{profile:path}")
 def manifest(profile: str) -> dict:
+    p = _profile(profile)
+    return {"profile": p.name, "policy_version": p.policy_version, "stubs": p.manifest,
+            "authority_schema": p.authority_schema()}
+
+
+def _profile(name: str) -> Profile:
     try:
-        return {"profile": profile, "stubs": get_profile(profile).manifest}
+        return get_profile(name)
     except KeyError as e:
-        raise HTTPException(404) from e
+        raise HTTPException(404, f"unknown profile {name}") from e
 
 
 @app.get("/report/{task_id}")

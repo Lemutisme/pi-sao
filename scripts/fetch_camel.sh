@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Vendor the framework-independent part of the official CaMeL reference
-# implementation (interpreter + capabilities + policy protocol) at a pinned
-# commit. The rest of the repo (AgentDojo pipelines, prompt generator) pulls in
-# agentdojo/openai/vertex and is not needed.
+# Vendor the parts of the official CaMeL reference implementation we use, at a
+# pinned commit:
+#   core (no AgentDojo needed): interpreter, capabilities, policy protocol
+#   AgentDojo support (extra "agentdojo"): prompt generator for function stubs,
+#     tool-output metadata mapping, and the per-suite security policies
+# The LLM pipeline (privileged_llm, Gemini/OpenAI glue) is not vendored.
 set -euo pipefail
 
 REPO=https://github.com/google-research/camel-prompt-injection
@@ -20,11 +22,17 @@ mkdir -p "$DEST/camel"
 src=$tmp/repo/src/camel
 cp -r "$src/interpreter" "$src/capabilities" "$DEST/camel/"
 cp "$src/__init__.py" "$src/security_policy.py" "$src/quarantined_llm.py" "$src/conditional_cache.py" "$DEST/camel/"
+cp "$src/system_prompt_generator.py" "$DEST/camel/"
+mkdir -p "$DEST/camel/pipeline_elements/security_policies"
+cp "$src/pipeline_elements/__init__.py" "$src/pipeline_elements/agentdojo_function.py" "$DEST/camel/pipeline_elements/"
+cp "$src/pipeline_elements/security_policies/"*.py "$DEST/camel/pipeline_elements/security_policies/"
 cp "$tmp/repo/LICENSE" "$DEST/LICENSE"
 cat > "$DEST/VENDORED.md" <<EOF
 Vendored from $REPO at $COMMIT (Apache-2.0), unmodified.
-Files: __init__.py, interpreter/, capabilities/, security_policy.py, quarantined_llm.py, conditional_cache.py.
-pyproject.toml is ours: it makes the subset installable without upstream's agentdojo/LLM-SDK dependencies.
+Core: __init__.py, interpreter/, capabilities/, security_policy.py, quarantined_llm.py, conditional_cache.py.
+AgentDojo support: system_prompt_generator.py, pipeline_elements/{__init__,agentdojo_function}.py,
+pipeline_elements/security_policies/*.py (need the "agentdojo" extra).
+pyproject.toml is ours: it makes the subset installable without upstream's LLM-SDK dependencies.
 EOF
 cat > "$DEST/pyproject.toml" <<EOF
 [project]
@@ -33,6 +41,9 @@ version = "0+$COMMIT"
 requires-python = ">=3.10"
 # interpreter imports pydantic_ai only for an exception type; EmailStr needs email-validator
 dependencies = ["pydantic>=2.11", "pydantic-ai-slim", "typing_extensions", "email-validator"]
+
+[project.optional-dependencies]
+agentdojo = ["agentdojo==0.1.35"]  # needs Python <= 3.13 (deepdiff -> cachebox has no 3.15 wheel)
 
 [build-system]
 requires = ["hatchling"]

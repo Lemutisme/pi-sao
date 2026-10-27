@@ -54,12 +54,12 @@ export function createNlipGuardExtension(options: NlipGuardOptions = {}): Extens
 				ctx.ui.notify(`NLIP-Guard: mode ${state.mode} is not implemented yet; all tools are disabled.`, "error");
 				return;
 			}
-			state.stubs = await fetchManifest(state.gatewayUrl, state.profile).catch(() => undefined);
+			state.manifest = await fetchManifest(state.gatewayUrl, state.profile).catch(() => undefined);
 		});
 
 		pi.on("before_agent_start", async () => {
-			state.stubs ??= await fetchManifest(state.gatewayUrl, state.profile).catch(() => undefined);
-			return { systemPrompt: plannerPrompt(enabled ? state.stubs : undefined, !state.task) };
+			state.manifest ??= await fetchManifest(state.gatewayUrl, state.profile).catch(() => undefined);
+			return { systemPrompt: plannerPrompt(enabled ? state.manifest : undefined, !state.task) };
 		});
 
 		pi.on("tool_call", async (event) => {
@@ -68,7 +68,7 @@ export function createNlipGuardExtension(options: NlipGuardOptions = {}): Extens
 		});
 
 		pi.registerCommand("guard", {
-			description: "NLIP-Guard: login <name> | authorize <json> | status | report",
+			description: "NLIP-Guard: login <name> | authorize <constraints json> | status | report",
 			handler: async (args, ctx) => {
 				const [sub, ...rest] = args.trim().split(/\s+/);
 				const arg = args.trim().slice(sub?.length ?? 0).trim();
@@ -84,7 +84,7 @@ export function createNlipGuardExtension(options: NlipGuardOptions = {}): Extens
 							task_id: state.task?.taskId,
 							profile: state.profile,
 							mode: state.mode,
-							authority: JSON.parse(arg),
+							constraints: JSON.parse(arg),
 						});
 						state.task = {
 							taskId: rec.task_id,

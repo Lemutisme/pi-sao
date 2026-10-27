@@ -3,8 +3,8 @@ from nlip_guard.check import PUBLIC, AuthContext, Decision, Direction, Event, St
 from nlip_guard.profiles.procurement import ProcurementPolicy
 
 AUTH = AuthorityEnvelope(
-    principal="alice", task_id="t1", allowed_suppliers=frozenset({"acme"}),
-    budget_cents=100_000, delivery_address="42 Main St",
+    principal="alice", task_id="t1", policy_version=ProcurementPolicy.version, allowed_actions=frozenset({"purchase"}),
+    constraints={"allowed_suppliers": ["acme"], "budget_cents": 100_000, "delivery_address": "42 Main St"},
 )
 CTX = AuthContext("alice", AUTH)
 POLICY = ProcurementPolicy()

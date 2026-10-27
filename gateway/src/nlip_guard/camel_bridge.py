@@ -1,9 +1,11 @@
-"""Adapter between the vendored CaMeL interpreter and the framework-independent `check()`.
+"""Adapter between the vendored CaMeL interpreter and the gateway's policy engines.
 
 - `GatewayTool` exposes a tool adapter as a CaMeL callable whose outputs carry provenance
   (sources/readers) from ingress, so the interpreter tracks it through the program.
 - `CheckPolicyEngine` implements CaMeL's SecurityPolicyEngine protocol by calling `check()`.
-  A Denied result makes the interpreter raise SecurityPolicyDeniedError before the tool runs.
+- `GuardEngine` composes engines (a deny from any engine is final, paper §4) and records
+  denials and released calls for the user report. A Denied result makes the interpreter raise
+  SecurityPolicyDeniedError before the tool runs.
 """
 
 from __future__ import annotations
@@ -11,15 +13,15 @@ from __future__ import annotations
 import dataclasses
 import inspect
 import itertools
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from typing import Any
 
 from camel.capabilities import Capabilities, get_all_readers, get_all_sources, readers, sources
 from camel.interpreter import value
-from camel.security_policy import Allowed, Denied, SecurityPolicyResult
+from camel.security_policy import Allowed, Denied, SecurityPolicyEngine, SecurityPolicyResult
 
 from .check import PUBLIC, AuthContext, Decision, Direction, Event, Policy, State, ValueMeta, check
-from .store import Store
+from .store import Store, TaskRecord
 from .tool_output import ToolOutput
 
 _ENUM_NAMES = {
@@ -28,20 +30,13 @@ _ENUM_NAMES = {
     sources.SourceEnum.Assistant: "assistant",
     sources.SourceEnum.TrustedToolSource: "trusted:tool",
 }
-
-
-def _inner_name(s: str | sources.SourceEnum) -> str:
-    return s if isinstance(s, str) else _ENUM_NAMES[s]
+_ENUM_BY_NAME = {n: e for e, n in _ENUM_NAMES.items()}
 
 
 def _to_camel_caps(out: ToolOutput, tool: str) -> Capabilities:
-    inner = frozenset(s if s not in _ENUM_NAMES.values() else _enum_of(s) for s in out.sources)
+    inner = frozenset(_ENUM_BY_NAME.get(s, s) for s in out.sources)
     r = readers.Public() if out.readers == PUBLIC else frozenset(out.readers)
     return Capabilities(frozenset({sources.Tool(tool, inner)}), r)
-
-
-def _enum_of(name: str) -> sources.SourceEnum:
-    return next(e for e, n in _ENUM_NAMES.items() if n == name)
 
 
 def to_meta(v: value.CaMeLValue) -> ValueMeta:
@@ -50,7 +45,7 @@ def to_meta(v: value.CaMeLValue) -> ValueMeta:
     for s in get_all_sources(v)[0]:
         match s:
             case sources.Tool(inner_sources=inner) if inner:
-                srcs |= {_inner_name(i) for i in inner}
+                srcs |= {i if isinstance(i, str) else _ENUM_NAMES[i] for i in inner}
             case sources.Tool(tool_name=name):
                 srcs.add(f"tool:{name}")  # untrusted, as in CaMeL
             case sources.SourceEnum():
@@ -90,10 +85,10 @@ class GatewayTool(value.CaMeLCallable):
 @dataclasses.dataclass
 class TaskBinding:
     store: Store
-    principal: str
-    task_id: str
+    task: TaskRecord
     policy: Policy
     gateway_tools: frozenset[str]
+    read_only_tools: frozenset[str]
     track_provenance: bool = True
     denials: list[str] = dataclasses.field(default_factory=list)
     released: list[dict[str, Any]] = dataclasses.field(default_factory=list)  # allowed state-changing calls
@@ -116,30 +111,52 @@ class CheckPolicyEngine:
     def check_policy(
         self, tool_name: str, kwargs: Mapping[str, value.CaMeLValue], dependencies: Iterable[value.CaMeLValue]
     ) -> SecurityPolicyResult:
-        if tool_name not in self.b.gateway_tools:
-            return Allowed()  # interpreter builtins; Denied is ignored for them anyway
-        auth = self.b.store.current_authority(self.b.task_id)
+        auth = self.b.store.current_authority(self.b.task.id)
         if auth is None:
             return Denied("no_authority")
         event = Event(
             direction=Direction.TOOL_CALL,
-            task_id=self.b.task_id,
-            invocation_id=f"{self.b.task_id}:{next(self.b._ids)}",
+            task_id=self.b.task.id,
+            invocation_id=f"{self.b.task.id}:{next(self.b._ids)}",
             destination=tool_name,
             args={k: self._meta(v) for k, v in kwargs.items()},
             control_deps=tuple(self._meta(d) for d in dependencies),
         )
         res = check(
             event,
-            AuthContext(self.b.principal, auth),
-            State(auth.version, self.b.store.spent_cents(self.b.task_id)),
+            AuthContext(self.b.task.principal, auth),
+            State(auth.version, self.b.store.spent_cents(self.b.task.id)),
             self.b.policy,
         )
-        self.b.store.audit(dict(res.audit_record))
-        if res.decision is Decision.DENY:
-            self.b.denials.append(res.reason_code)
-            return Denied(res.reason_code)
-        if tool_name not in self.b.policy.read_only_tools:
+        self.b.store.audit(dict(res.audit_record) | {"engine": "check", "mode": self.b.task.mode})
+        return Denied(res.reason_code) if res.decision is Decision.DENY else Allowed()
+
+
+class GuardEngine:
+    """All engines must allow; the first denial is final and recorded."""
+
+    policies: list = []
+    no_side_effect_tools: set[str] = set()
+
+    def __init__(self, binding: TaskBinding, engines: Sequence[SecurityPolicyEngine]):
+        self.b = binding
+        self.engines = engines
+
+    def check_policy(
+        self, tool_name: str, kwargs: Mapping[str, value.CaMeLValue], dependencies: Iterable[value.CaMeLValue]
+    ) -> SecurityPolicyResult:
+        if tool_name not in self.b.gateway_tools:
+            return Allowed()  # interpreter builtins and classes; Denied is ignored for them anyway
+        dependencies = list(dependencies)
+        for engine in self.engines:
+            res = engine.check_policy(tool_name, kwargs, dependencies)
+            if isinstance(res, Denied):
+                self.b.denials.append(res.reason)
+                if not isinstance(engine, CheckPolicyEngine):  # check() audits itself
+                    self.b.store.audit({"task_id": self.b.task.id, "destination": tool_name,
+                                        "engine": type(engine).__name__, "reason_code": res.reason})
+                return res
+        if tool_name not in self.b.read_only_tools:
             self.b.released.append({"tool": tool_name, "args": {k: _jsonable(v.raw) for k, v in kwargs.items()}})
         return Allowed()
 

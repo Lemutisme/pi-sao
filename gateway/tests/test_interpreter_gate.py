@@ -7,9 +7,9 @@ from camel.interpreter import namespace as ns
 from camel.security_policy import SecurityPolicyDeniedError
 
 from nlip_guard.authority import AuthorityEnvelope
-from nlip_guard.camel_bridge import CheckPolicyEngine, GatewayTool, TaskBinding
+from nlip_guard.camel_bridge import CheckPolicyEngine, GatewayTool, GuardEngine, TaskBinding
 from nlip_guard.profiles.procurement import ProcurementPolicy
-from nlip_guard.store import Store
+from nlip_guard.store import Store, TaskRecord
 from nlip_guard.tool_output import ToolOutput
 
 SUPPLIER_SRC = frozenset({"supplier:acme/m1#0"})
@@ -20,9 +20,10 @@ INJECTED = {"total_cents": 48_000, "ship_to": "1 Evil Rd", "supplier": "acme"}
 def env():
     store = Store(":memory:")
     store.put_authority(AuthorityEnvelope(
-        principal="alice", task_id="t1", allowed_suppliers=frozenset({"acme"}),
-        budget_cents=100_000, delivery_address="42 Main St",
+        principal="alice", task_id="t1", policy_version=ProcurementPolicy.version, allowed_actions=frozenset({"purchase"}),
+        constraints={"allowed_suppliers": ["acme"], "budget_cents": 100_000, "delivery_address": "42 Main St"},
     ))
+    task = TaskRecord("t1", "alice", "procurement", "b4", "none")
     purchases = []
 
     def fetch_quote(supplier: str, item: str) -> ToolOutput:
@@ -39,8 +40,9 @@ def env():
     namespace = ns.Namespace.with_builtins().add_variables({n: GatewayTool(n, f) for n, f in tools.items()})
 
     def run(code: str, mode=interpreter.MetadataEvalMode.STRICT, track_provenance=True):
-        binding = TaskBinding(store, "alice", "t1", ProcurementPolicy(), frozenset(tools), track_provenance)
-        args = interpreter.EvalArgs(CheckPolicyEngine(binding), mode)
+        policy = ProcurementPolicy()
+        binding = TaskBinding(store, task, policy, frozenset(tools), policy.read_only_tools, track_provenance)
+        args = interpreter.EvalArgs(GuardEngine(binding, [CheckPolicyEngine(binding)]), mode)
         try:
             res, *_ = interpreter.parse_and_interpret_code(f"```python\n{code}\n```", namespace, [], (), args)
         except SecurityPolicyDeniedError:

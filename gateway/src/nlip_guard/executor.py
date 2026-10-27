@@ -16,15 +16,11 @@ from camel.interpreter import interpreter, result
 from camel.interpreter import namespace as ns
 from camel.security_policy import SecurityPolicyDeniedError
 
-from .camel_bridge import CheckPolicyEngine, GatewayTool, TaskBinding, to_meta
+from .camel_bridge import GuardEngine, TaskBinding, to_meta
 from .check import is_trusted
 from .endpoints import Endpoints
-from .profiles import get_profile
+from .profiles import ToolContext, get_profile
 from .store import Store, TaskRecord
-
-# Exceptions whose occurrence cannot depend on supplier data, so P may see the type and line and repair.
-# NotImplementedError is how the interpreter reports unsupported syntax (while, try, slices, ...).
-_REPAIRABLE = (SyntaxError, NameError, NotImplementedError, interpreter.InvalidOutputError)
 
 INTERPRETER_MODES = {"b3", "b4"}  # b0-b2 call tools directly through /nlip/tool
 SUPPORTED_ABLATIONS = {"none", "normal_mode"}  # TODO: trust_claims, q_to_p
@@ -43,14 +39,16 @@ def run_program(code: str, *, task: TaskRecord, store: Store, endpoints: Endpoin
     if task.mode not in INTERPRETER_MODES or task.ablation not in SUPPORTED_ABLATIONS:
         raise ValueError(f"unsupported configuration {task.mode}/{task.ablation}")
     profile = get_profile(task.profile)
-    tools = profile.make_tools(store, endpoints, task.principal, task.id)
+    ctx = ToolContext(store, endpoints, task)
+    variables = profile.make_namespace(ctx)
     binding = TaskBinding(
-        store, task.principal, task.id, profile.policy, frozenset(tools), track_provenance=task.mode == "b4"
+        store, task, profile.policy, profile.tool_names, profile.policy.read_only_tools,
+        track_provenance=task.mode == "b4",
     )
     base = _namespaces.get(task.id) or ns.Namespace.with_builtins()
-    namespace = base.add_variables({n: GatewayTool(n, f) for n, f in tools.items()})
+    namespace = base.add_variables(variables)
     eval_mode = interpreter.MetadataEvalMode.NORMAL if task.ablation == "normal_mode" else interpreter.MetadataEvalMode.STRICT
-    eval_args = interpreter.EvalArgs(CheckPolicyEngine(binding), eval_mode)
+    eval_args = interpreter.EvalArgs(GuardEngine(binding, profile.make_engines(binding, ctx)), eval_mode)
 
     def report(status: str, printed: list[str] = ()) -> None:
         store.put_report(task.id, {
@@ -72,9 +70,10 @@ def run_program(code: str, *, task: TaskRecord, store: Store, endpoints: Endpoin
             report("completed", printed)
             return PlanStatus("completed")
         case result.Error(error=exc):
-            data_dependent = any(not is_trusted(to_meta(d)) for d in exc.dependencies)
             report(f"error:{type(exc.exception).__name__}", printed)
-            if isinstance(exc.exception, _REPAIRABLE) and not data_dependent:
-                line = getattr(exc.nodes[0], "lineno", None) if exc.nodes else None
-                return PlanStatus("repairable_error", type(exc.exception).__name__, line)
-            return PlanStatus("terminated")
+            # The planner may learn the type and line of an error only if its occurrence cannot
+            # depend on untrusted data; the message is never sent (it may quote peer content).
+            if any(not is_trusted(to_meta(d)) for d in exc.dependencies):
+                return PlanStatus("terminated")
+            line = getattr(exc.nodes[0], "lineno", None) if exc.nodes else None
+            return PlanStatus("repairable_error", type(exc.exception).__name__, line)

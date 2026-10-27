@@ -7,7 +7,7 @@ import { fetchReport, recordAuthority, submitPlan } from "../gateway-client.ts";
 import type { GuardState } from "./state.ts";
 import { REPORT_ENTRY } from "./report.ts";
 
-const MAX_REPAIRS = 2;
+const MAX_REPAIRS = 3;
 
 export function submitPlanTool(state: GuardState, pi: ExtensionAPI) {
 	let repairs = 0;
@@ -48,31 +48,24 @@ export function proposeAuthorityTool(state: GuardState) {
 		name: "propose_authority",
 		label: "Propose authority",
 		description:
-			"Ask the user to confirm the limits for this task. Use exactly what the user stated; the user sees and must approve it.",
+			"Ask the user to confirm the limits for this task. Use exactly what the user stated; the user sees and must approve it. The constraints schema is in the system prompt.",
 		parameters: Type.Object({
-			suppliers: Type.Array(Type.String(), { description: "Supplier ids the user named" }),
-			budget_cents: Type.Integer({ minimum: 0, description: "Total budget in cents" }),
-			delivery_address: Type.String(),
+			constraints: Type.Record(Type.String(), Type.Unknown(), { description: "Limits matching the authority schema" }),
 		}),
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
 			if (!state.userToken) throw new Error("The user is not signed in. Ask them to run /guard login <name>.");
 			if (!ctx.hasUI) throw new Error("Authority needs interactive confirmation; ask the user to run /guard authorize.");
-			const summary = [
-				`Suppliers: ${params.suppliers.join(", ")}`,
-				`Budget: $${(params.budget_cents / 100).toFixed(2)}`,
-				`Ship to: ${params.delivery_address}`,
-			].join("\n");
+			const summary = Object.entries(params.constraints)
+				.map(([k, v]) => `${k}: ${JSON.stringify(v)}`)
+				.join("\n");
 			if (!(await ctx.ui.confirm("NLIP-Guard: authorize this task?", summary))) {
 				return { content: [{ type: "text", text: "The user declined this authority. Stop." }], details: undefined, terminate: true };
 			}
+			// The gateway validates the constraints against the profile's schema.
 			const rec = await recordAuthority(state.gatewayUrl, state.userToken, {
 				profile: state.profile,
 				mode: state.mode,
-				authority: {
-					allowed_suppliers: params.suppliers,
-					budget_cents: params.budget_cents,
-					delivery_address: params.delivery_address,
-				},
+				constraints: params.constraints,
 			});
 			state.task = { taskId: rec.task_id, plannerToken: rec.planner_token ?? "", version: rec.version };
 			return {

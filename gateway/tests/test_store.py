@@ -18,10 +18,10 @@ def test_planner_token_resolves_to_its_task_only(store):
 
 
 def test_authority_versions(store):
-    base = dict(principal="alice", task_id="t1", budget_cents=100, delivery_address="42 Main St")
-    store.put_authority(AuthorityEnvelope(**base))
-    store.put_authority(AuthorityEnvelope(**base | {"version": 2, "budget_cents": 200}))
-    assert store.current_authority("t1").budget_cents == 200
+    base = dict(principal="alice", task_id="t1", policy_version="procurement-v1")
+    store.put_authority(AuthorityEnvelope(**base, constraints={"budget_cents": 100}))
+    store.put_authority(AuthorityEnvelope(**base, version=2, constraints={"budget_cents": 200}))
+    assert store.current_authority("t1").constraints["budget_cents"] == 200
 
 
 def test_budget_reservation_is_cumulative_and_idempotent(store):

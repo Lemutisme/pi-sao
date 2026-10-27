@@ -1,32 +1,59 @@
-"""Application profiles. A profile bundles everything application-specific: tool adapters,
-the policy that decides their calls, and the function stubs shown to the planner. Adding an
-application (e.g. document forwarding for RQ3) means adding a profile; the core is unchanged."""
+"""Application profiles. A profile bundles everything application-specific: the tools and types
+placed in the interpreter namespace, the policy engines that decide calls, the authority
+constraints it understands, and the stubs shown to the planner. Adding an application means adding
+a profile; the core is unchanged."""
 
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING, Any
+
+from pydantic import BaseModel
 
 from ..check import Policy
 from ..endpoints import Endpoints
-from ..store import Store
-from ..tool_output import ToolOutput
+from ..store import Store, TaskRecord
 
-ToolFactory = Callable[[Store, Endpoints, str, str], dict[str, Callable[..., ToolOutput]]]
+if TYPE_CHECKING:
+    from camel.interpreter import value
+    from camel.security_policy import SecurityPolicyEngine
+
+    from ..camel_bridge import TaskBinding
+
+
+@dataclasses.dataclass(frozen=True)
+class ToolContext:
+    store: Store
+    endpoints: Endpoints
+    task: TaskRecord
 
 
 @dataclasses.dataclass(frozen=True)
 class Profile:
     name: str
-    policy: Policy
-    make_tools: ToolFactory  # (store, endpoints, principal, task_id) -> tools
+    policy_version: str
     manifest: str  # Python stubs for the planner prompt; no secrets
+    constraints_model: type[BaseModel]  # validates AuthorityEnvelope.constraints
+    default_actions: frozenset[str] | None
+    policy: Policy  # decided by check(); also defines which tools are read-only
+    tool_names: frozenset[str]  # the namespace entries that are tools (the rest are types)
+    # Interpreter variables: tools (CaMeL callables) and the types the planner may use.
+    make_namespace: Callable[[ToolContext], dict[str, value.CaMeLValue]]
+    # Engines composed with "a deny from any engine is final" (binding.track_provenance is False in B3).
+    make_engines: Callable[[TaskBinding, ToolContext], Sequence[SecurityPolicyEngine]]
+
+    def authority_schema(self) -> dict[str, Any]:
+        return self.constraints_model.model_json_schema()
 
 
 def get_profile(name: str) -> Profile:
-    from . import procurement
+    if name == "procurement":
+        from .procurement import PROFILE
 
-    profiles = {procurement.PROFILE.name: procurement.PROFILE}
-    if name not in profiles:
-        raise KeyError(f"unknown profile {name!r}")
-    return profiles[name]
+        return PROFILE
+    if name.startswith("agentdojo/"):
+        from .agentdojo import agentdojo_profile
+
+        return agentdojo_profile(name.removeprefix("agentdojo/"))
+    raise KeyError(f"unknown profile {name!r}")

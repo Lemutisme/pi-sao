@@ -7,20 +7,20 @@ import { postNlip } from "./nlip.ts";
 export type Mode = "b0" | "b1" | "b2" | "b3" | "b4";
 export type Ablation = "none" | "trust_claims" | "q_to_p" | "normal_mode";
 
-export interface AuthorityFields {
-	allowed_suppliers: string[];
-	budget_cents: number;
-	delivery_address: string;
-	allowed_actions?: string[];
-	allowed_recipients?: Record<string, string[]>;
-}
-
 export interface AuthorityRequest {
 	task_id?: string; // omit to create a task; set to record a new authority version
 	profile?: string;
 	mode?: Mode;
 	ablation?: Ablation;
-	authority: AuthorityFields;
+	allowed_actions?: string[]; // omit for the profile's default
+	constraints: Record<string, unknown>; // validated by the profile's authority schema
+}
+
+export interface Manifest {
+	profile: string;
+	policy_version: string;
+	stubs: string; // Python function stubs for the planner prompt
+	authority_schema: Record<string, unknown>; // JSON Schema of the profile's constraints
 }
 
 export interface AuthorityRecorded {
@@ -67,10 +67,10 @@ export async function submitPlan(gateway: string, plannerToken: string, program:
 	return reply.content as unknown as PlanStatus;
 }
 
-export async function fetchManifest(gateway: string, profile: string): Promise<string> {
-	const res = await fetch(`${gateway}/manifest/${encodeURIComponent(profile)}`);
+export async function fetchManifest(gateway: string, profile: string): Promise<Manifest> {
+	const res = await fetch(`${gateway}/manifest/${profile.split("/").map(encodeURIComponent).join("/")}`);
 	if (!res.ok) throw new Error(`manifest ${profile} -> HTTP ${res.status}`);
-	return ((await res.json()) as { stubs: string }).stubs;
+	return (await res.json()) as Manifest;
 }
 
 export async function fetchReport(gateway: string, userToken: string, taskId: string): Promise<UserReport> {

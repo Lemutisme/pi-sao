@@ -1,4 +1,4 @@
-import type { Mode } from "../gateway-client.ts";
+import type { Manifest, Mode } from "../gateway-client.ts";
 
 export interface TaskBinding {
 	taskId: string;
@@ -12,5 +12,5 @@ export interface GuardState {
 	profile: string;
 	userToken?: string; // "dev:<user>" until OAuth; held by the extension, not the model
 	task?: TaskBinding;
-	stubs?: string; // planner-facing function stubs from the gateway manifest
+	manifest?: Manifest; // planner-facing stubs and authority schema from the gateway
 }

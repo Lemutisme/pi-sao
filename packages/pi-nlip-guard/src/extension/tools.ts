@@ -24,7 +24,7 @@ export function submitPlanTool(state: GuardState, pi: ExtensionAPI) {
 			const status = await submitPlan(state.gatewayUrl, state.task.plannerToken, params.program, signal);
 			if (status.status === "repairable_error" && repairs++ < MAX_REPAIRS) {
 				return {
-					content: [{ type: "text", text: `Program rejected: ${status.error_type} at line ${status.line}. Fix and resubmit.` }],
+					content: [{ type: "text", text: `Program rejected: ${status.error_type} at line ${status.line}: ${status.message ?? ""} Fix and resubmit.` }],
 					details: status,
 				};
 			}

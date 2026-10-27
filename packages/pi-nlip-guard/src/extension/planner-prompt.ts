@@ -26,7 +26,8 @@ ${authorityStep}Write the program and call \`submit_plan\` once. Resubmit only i
 
 The program language is a Python subset: assignments, if/for, list/dict comprehensions, f-strings,
 and \`class X(BaseModel)\` definitions. Not supported: imports, while, break/continue, try/except,
-slices, lambda, return, and mutation methods such as list.append.
+slices, lambda, return, and mutation methods such as list.append. Fields in \`class X(BaseModel)\`
+cannot have default values (write \`x: str | None\` for an optional field, never \`= None\` or \`Field(...)\`).
 
 Available functions:
 

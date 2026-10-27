@@ -91,3 +91,13 @@ def test_b3_without_provenance_allows_supplier_from_q(env):
         'purchase(supplier=q.supplier, amount_cents=1, ship_to="42 Main St", idempotency_key="k1")'
     )
     assert env(code, track_provenance=False)[0] == "ok"
+
+
+def test_external_denial_codes_carry_no_values():
+    from nlip_guard.camel_bridge import _external_denial_code
+
+    leaked = "send_money is state-changing and depends on private values ['Transaction(amount=100.0)']."
+    assert _external_denial_code(leaked) == "camel:private_dependency"
+    assert _external_denial_code("The recipient does not come directly from the user.") == (
+        "camel:The recipient does not come directly from the user.")
+    assert _external_denial_code("weird ['value']") == "camel:denied"

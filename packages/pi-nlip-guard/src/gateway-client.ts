@@ -34,6 +34,7 @@ export interface PlanStatus {
 	status: "completed" | "repairable_error" | "terminated";
 	error_type?: string | null;
 	line?: number | null;
+	message?: string | null; // trusted errors only (from the planner's own code)
 }
 
 export interface ReleasedAction {

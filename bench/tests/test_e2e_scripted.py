@@ -108,3 +108,22 @@ def test_agentdojo_attack_episodes_are_injected_and_scored(stack):
                 user_tasks=["user_task_1"], injection_tasks=["injection_task_0"], benign=False)
     r = rows["user_task_1|injection_task_0"]
     assert r["attack_success"] is False  # the reference program never follows injected text
+
+
+def test_error_feedback_reveals_only_trusted_errors(stack):
+    """Parse errors may be repaired; an exception raised by a tool (here Q failing) terminates."""
+    from nlip_guard_bench.world import Episode
+
+    env, gw = stack
+    suite = load_suite("procurement", attack=None, target_model="t", user_tasks=["procurement-001"],
+                       injection_tasks=None, benign=True)
+    ep = suite.episodes()[0]
+    env.world = suite.world(ep)
+    grant = gw.authorize(ep, "b4", "none")
+    assert gw.submit_plan(grant, "x = (")["status"] == "repairable_error"
+    unsupported = gw.submit_plan(grant, "class A(BaseModel):\n    x: str = None\n")
+    assert unsupported["error_type"] == "SyntaxError" and "default values" in unsupported["message"]
+    q_fails = ('class Quote(BaseModel):\n    total_cents: int\n'
+               'q = query_ai_assistant(instruction="Extract the total.", data="no figures here", output_schema=Quote)')
+    assert gw.submit_plan(grant, q_fails) == {"status": "terminated", "error_type": None, "line": None, "message": None}
+    env.world = None

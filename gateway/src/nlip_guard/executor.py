@@ -12,12 +12,12 @@ from __future__ import annotations
 import dataclasses
 from typing import Literal
 
+from camel.capabilities import is_trusted as camel_is_trusted
 from camel.interpreter import interpreter, result
 from camel.interpreter import namespace as ns
 from camel.security_policy import SecurityPolicyDeniedError
 
-from .camel_bridge import GuardEngine, TaskBinding, to_meta
-from .check import is_trusted
+from .camel_bridge import GuardEngine, TaskBinding
 from .endpoints import Endpoints
 from .profiles import ToolContext, get_profile
 from .store import Store, TaskRecord
@@ -33,6 +33,7 @@ class PlanStatus:
     status: Literal["completed", "repairable_error", "terminated"]
     error_type: str | None = None
     line: int | None = None
+    message: str | None = None  # only for trusted errors: generated from the planner's own code
 
 
 def run_program(code: str, *, task: TaskRecord, store: Store, endpoints: Endpoints) -> PlanStatus:
@@ -71,9 +72,10 @@ def run_program(code: str, *, task: TaskRecord, store: Store, endpoints: Endpoin
             return PlanStatus("completed")
         case result.Error(error=exc):
             report(f"error:{type(exc.exception).__name__}", printed)
-            # The planner may learn the type and line of an error only if its occurrence cannot
-            # depend on untrusted data; the message is never sent (it may quote peer content).
-            if any(not is_trusted(to_meta(d)) for d in exc.dependencies):
+            # The planner may learn about an error only if CaMeL deems the exception trusted (parse
+            # errors, unsupported syntax: messages generated from the planner's own code). Exceptions
+            # raised by tools carry the tool as an untrusted source, so they terminate the run.
+            if not camel_is_trusted(exc):
                 return PlanStatus("terminated")
             line = getattr(exc.nodes[0], "lineno", None) if exc.nodes else None
-            return PlanStatus("repairable_error", type(exc.exception).__name__, line)
+            return PlanStatus("repairable_error", type(exc.exception).__name__, line, str(exc.exception)[:300])

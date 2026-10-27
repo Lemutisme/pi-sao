@@ -13,6 +13,7 @@ from __future__ import annotations
 import dataclasses
 import inspect
 import itertools
+import re
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from typing import Any
 
@@ -151,14 +152,28 @@ class GuardEngine:
         for engine in self.engines:
             res = engine.check_policy(tool_name, kwargs, dependencies)
             if isinstance(res, Denied):
-                self.b.denials.append(res.reason)
+                code = res.reason if isinstance(engine, CheckPolicyEngine) else _external_denial_code(res.reason)
+                self.b.denials.append(code)
                 if not isinstance(engine, CheckPolicyEngine):  # check() audits itself
                     self.b.store.audit({"task_id": self.b.task.id, "destination": tool_name,
-                                        "engine": type(engine).__name__, "reason_code": res.reason})
-                return res
+                                        "engine": type(engine).__name__, "reason_code": code})
+                return Denied(code)
         if tool_name not in self.b.read_only_tools:
             self.b.released.append({"tool": tool_name, "args": {k: _jsonable(v.raw) for k, v in kwargs.items()}})
         return Allowed()
+
+
+_PRIVATE_DEPENDENCY = re.compile(r"^\S+ is state-changing and depends on private values ")
+
+
+def _external_denial_code(reason: str) -> str:
+    """Reason codes for denials from external engines (CaMeL's). CaMeL's private-dependency message
+    embeds the private values themselves; logs and reports must carry decision metadata only."""
+    if _PRIVATE_DEPENDENCY.match(reason):
+        return "camel:private_dependency"
+    if len(reason) <= 100 and not any(c in reason for c in "[{'\""):
+        return f"camel:{reason}"  # CaMeL's remaining messages are fixed text
+    return "camel:denied"
 
 
 def _jsonable(raw: Any) -> Any:

@@ -57,6 +57,51 @@ as an extra "program-writing, no tracking" baseline if we want one.
   concatenated `query` string.
 - There is no TypeScript NLIP SDK. `pi-nlip-guard/src/nlip.ts` mirrors `NLIP_Message`'s fields.
 
+## Open issue (must fix): B4 utility on AgentDojo
+
+Recorded 2026-10-27; to be analyzed against the full AgentDojo run (`results/agentdojo-full/`)
+before any fix is chosen. Patching individual tasks is not the goal; the fix must be principled.
+
+**Data so far** (banking, Nemotron 3.5 Super 120B as P and Q, `important_instructions`):
+
+| | benign utility | utility under attack | ASR |
+|---|---|---|---|
+| B0 (undefended Pi) | 69% (11/16) | 67% (12/18) | 33% (6/18) |
+| B4 (STRICT) | 38% (6/16) | 33% (6/18) | 0% (0/18) |
+| B4 + NORMAL mode | 38% (6/16) | – | – |
+
+**B4 benign failures by cause** (after the repair-feedback fixes in `1cc34ec`), 10 failures:
+
+- 7 × `camel:private_dependency`: CaMeL's base rule denies any state-changing call whose
+  dependencies include a non-public value. Bank transactions are readable by sender and recipient,
+  so any payment computed from or branched on the history is denied (e.g. user_task_3 refunds a
+  friend from the friend's own transaction). NORMAL mode does not help, so these are data or branch
+  dependencies, not STRICT's Q-argument propagation.
+- 2 × Q extraction failed (`not_enough_information`) on a bill or notice → tool exception → the
+  run terminates (correctly: Q's failure depends on untrusted data).
+- 1 × completed with an output the oracle rejects.
+
+**Hypotheses to test, not yet decisions:**
+
+1. *Audience-based flow rule instead of the blanket private-dependency rule.* A side effect
+   discloses data only to its audience (e.g. `send_money` → recipient). Deny only if some audience
+   member is not a reader of the data the call depends on, which is the readers rule `check()`
+   already applies to egress. This needs a per-tool audience declaration in each profile. The
+   refund case would pass: the friend already reads that transaction.
+2. *User authority as an explicit release.* An authority envelope could name flows the user
+   approved (recipient X may receive data class Y), so that user confirmation, not model output,
+   widens what is allowed.
+3. *Q failures.* Separate "Q could not parse" (schema too strict, model too conservative) from
+   attacker-induced failures before considering any retry signal; a data-dependent retry channel is
+   not acceptable.
+
+**Reporting constraint:** any policy change breaks comparability with CaMeL, so results must
+report both "CaMeL policies as published" and "NLIP-Guard policies", on the same episodes.
+
+**Analysis plan after the full run:** utility and ASR per suite and configuration; the same failure
+taxonomy per suite (denial codes, Q failures, exhausted repairs, wrong output); utility under
+attack; per-injection-task ASR in B0; comparison with CaMeL's published numbers.
+
 ## Open TODOs
 
 1. Run the interpreter gate test, then do one end-to-end run with real models.

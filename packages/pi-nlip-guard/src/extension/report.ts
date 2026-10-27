@@ -11,6 +11,10 @@ export type ReportEntry = UserReport & { taskId: string };
 
 export function formatReport(r: ReportEntry): string[] {
 	const lines = [`task ${r.taskId}: ${r.status}`];
+	for (const a of r.released) {
+		const args = Object.entries(a.args).map(([k, v]) => `${k}=${JSON.stringify(v)}`);
+		lines.push(`released: ${a.tool}(${args.join(", ")})`);
+	}
 	for (const d of r.denials) lines.push(`denied: ${d}`);
 	for (const p of r.printed) lines.push(`> ${p}`);
 	return lines;

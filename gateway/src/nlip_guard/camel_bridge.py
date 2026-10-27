@@ -96,6 +96,7 @@ class TaskBinding:
     gateway_tools: frozenset[str]
     track_provenance: bool = True
     denials: list[str] = dataclasses.field(default_factory=list)
+    released: list[dict[str, Any]] = dataclasses.field(default_factory=list)  # allowed state-changing calls
     _ids: Iterator[int] = dataclasses.field(default_factory=itertools.count)
 
 
@@ -138,4 +139,10 @@ class CheckPolicyEngine:
         if res.decision is Decision.DENY:
             self.b.denials.append(res.reason_code)
             return Denied(res.reason_code)
+        if tool_name not in self.b.policy.read_only_tools:
+            self.b.released.append({"tool": tool_name, "args": {k: _jsonable(v.raw) for k, v in kwargs.items()}})
         return Allowed()
+
+
+def _jsonable(raw: Any) -> Any:
+    return raw if isinstance(raw, str | int | float | bool | None) else str(raw)

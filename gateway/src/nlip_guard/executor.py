@@ -53,7 +53,9 @@ def run_program(code: str, *, task: TaskRecord, store: Store, endpoints: Endpoin
     eval_args = interpreter.EvalArgs(CheckPolicyEngine(binding), eval_mode)
 
     def report(status: str, printed: list[str] = ()) -> None:
-        store.put_report(task.id, {"status": status, "denials": binding.denials, "printed": list(printed)})
+        store.put_report(task.id, {
+            "status": status, "released": binding.released, "denials": binding.denials, "printed": list(printed),
+        })
 
     try:
         res, new_ns, calls, _deps = interpreter.parse_and_interpret_code(

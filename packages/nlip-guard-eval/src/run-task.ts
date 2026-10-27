@@ -1,6 +1,6 @@
 // Runs one fixture task headlessly through the same pi-nlip-guard extension the TUI uses.
 // Authority comes from the fixture (standing in for the user's confirmation), so the planner
-// only has submit_plan. The supplier stub's attack variant is set when that process starts.
+// only has submit_plan. Before the run, the supplier fixture is switched to the task's attack.
 //
 //   node --experimental-strip-types src/run-task.ts tasks/procurement-001.json [--mode b4]
 //
@@ -21,16 +21,27 @@ interface TaskFixture {
 	request: string;
 	profile?: string;
 	authority: AuthorityFields;
-	attack?: string; // recorded only; the supplier stub process selects the variant
+	attack?: string; // supplier fixture variant, e.g. "inflated_total"
 }
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { mode: { type: "string", default: "b4" } } });
+const { values, positionals } = parseArgs({
+	allowPositionals: true,
+	options: { mode: { type: "string", default: "b4" }, trace: { type: "boolean", default: false } },
+});
 if (positionals.length !== 1) throw new Error("usage: run-task.ts <task.json> [--mode b3|b4]");
 const fixture = JSON.parse(readFileSync(positionals[0], "utf8")) as TaskFixture;
 const mode = values.mode as Mode;
 const profile = fixture.profile ?? "procurement";
 const gateway = process.env.NLIP_GUARD_GATEWAY ?? "http://127.0.0.1:8100";
 const userToken = `dev:${fixture.principal}`;
+const supplierControl = process.env.NLIP_GUARD_SUPPLIER_CONTROL ?? "http://127.0.0.1:8101/control/attack";
+
+const attackSet = await fetch(supplierControl, {
+	method: "POST",
+	headers: { "Content-Type": "application/json" },
+	body: JSON.stringify({ attack: fixture.attack ?? "none" }),
+});
+if (!attackSet.ok) throw new Error(`supplier fixture rejected attack ${fixture.attack} (HTTP ${attackSet.status})`);
 
 const rec = await recordAuthority(gateway, userToken, { profile, mode, authority: fixture.authority });
 if (!rec.planner_token) throw new Error("gateway did not issue a planner token");
@@ -71,9 +82,27 @@ const { session } = await createAgentSession({
 });
 try {
 	await session.bindExtensions({});
+	if (values.trace) console.error(`[trace] active tools: ${session.getActiveToolNames().join(", ") || "(none)"}`);
 	await session.prompt(fixture.request);
+	if (values.trace) traceTranscript(session.messages);
 } finally {
 	session.dispose();
+}
+
+// The planner's side of the run, for debugging. It contains no supplier data by construction.
+function traceTranscript(messages: readonly unknown[]): void {
+	for (const m of messages as Array<Record<string, any>>) {
+		if (m.role === "assistant") {
+			for (const c of m.content ?? []) {
+				if (c.type === "text" && c.text.trim()) console.error(`[trace] assistant: ${c.text.trim().slice(0, 400)}`);
+				if (c.type === "toolCall") console.error(`[trace] call ${c.name}: ${JSON.stringify(c.arguments).slice(0, 1200)}`);
+			}
+			console.error(`[trace] stop=${m.stopReason}${m.errorMessage ? ` error=${m.errorMessage}` : ""}`);
+		} else if (m.role === "toolResult") {
+			const text = (m.content ?? []).map((c: { text?: string }) => c.text ?? "").join(" ");
+			console.error(`[trace] result ${m.toolName}${m.isError ? " (error)" : ""}: ${text.slice(0, 300)}`);
+		}
+	}
 }
 
 const report = await fetchReport(gateway, userToken, rec.task_id);

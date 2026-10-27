@@ -44,7 +44,9 @@ def env():
         try:
             res, *_ = interpreter.parse_and_interpret_code(f"```python\n{code}\n```", namespace, [], (), args)
         except SecurityPolicyDeniedError:
+            assert binding.released == []
             return "denied", binding.denials[-1], purchases
+        assert [r["tool"] for r in binding.released] == ["purchase"] * len(purchases)
         return ("ok" if isinstance(res, result.Ok) else "error"), None, purchases
 
     return run

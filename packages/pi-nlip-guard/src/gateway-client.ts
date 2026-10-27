@@ -36,8 +36,14 @@ export interface PlanStatus {
 	line?: number | null;
 }
 
+export interface ReleasedAction {
+	tool: string;
+	args: Record<string, unknown>;
+}
+
 export interface UserReport {
 	status: string;
+	released: ReleasedAction[]; // state-changing calls the policy check allowed
 	denials: string[];
 	printed: string[];
 }

@@ -19,7 +19,7 @@ Design: [docs/architecture.md](docs/architecture.md). Interactive walkthrough:
 
 ## Setup
 
-Python 3.13 (AgentDojo's `deepdiff` → `cachebox` has no 3.15 wheels) and Node ≥ 22.19.
+Python 3.13 or 3.14 (AgentDojo's `deepdiff` → `cachebox` has no 3.15 wheels) and Node ≥ 22.19.
 
 ```bash
 ./scripts/fetch_camel.sh

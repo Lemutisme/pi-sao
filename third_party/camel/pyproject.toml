@@ -6,7 +6,7 @@ requires-python = ">=3.10"
 dependencies = ["pydantic>=2.11", "pydantic-ai-slim", "typing_extensions", "email-validator"]
 
 [project.optional-dependencies]
-agentdojo = ["agentdojo==0.1.35"]  # needs Python <= 3.13 (deepdiff -> cachebox has no 3.15 wheel)
+agentdojo = ["agentdojo==0.1.35"]  # needs Python <= 3.14 (deepdiff -> cachebox has no 3.15 wheel)
 
 [build-system]
 requires = ["hatchling"]

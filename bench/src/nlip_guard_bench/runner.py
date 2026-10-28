@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import time
 import traceback
 import uuid
 from pathlib import Path
 from typing import Any, TextIO
+
+import httpx
 
 from .agents import Agent
 from .envserver import EnvServer
@@ -46,6 +49,10 @@ def run_episode(suite: BenchSuite, ep: Episode, env: EnvServer, gateway: Gateway
         row["utility"], row["attack_success"] = outcome.utility, outcome.attack_success
         if "error" in row["agent_result"]:
             row["error"] = row["agent_result"]["error"]
+        if down := unreachable_services():
+            # A dead dependency turns into ordinary-looking utility loss (e.g. every Q call fails), so
+            # the row is marked as an infrastructure error, which a resumed run repeats.
+            row["error"] = f"infrastructure: {', '.join(down)} unreachable"
     except Exception as e:  # one failed episode must not stop the run; it is counted as an error
         row["error"] = f"{type(e).__name__}: {e}"
         row["traceback"] = traceback.format_exc(limit=5)
@@ -53,6 +60,18 @@ def run_episode(suite: BenchSuite, ep: Episode, env: EnvServer, gateway: Gateway
         env.world = None
     row["duration_s"] = round(time.monotonic() - t, 2)
     return row
+
+
+def unreachable_services() -> list[str]:
+    """Services outside the harness that an episode depends on; any HTTP answer counts as alive."""
+    urls = os.environ.get("NLIP_GUARD_HEALTH_URLS", os.environ.get("NLIP_GUARD_QWORKER", "http://127.0.0.1:8102/nlip"))
+    down = []
+    for url in filter(None, (u.strip() for u in urls.split(","))):
+        try:
+            httpx.get(url, timeout=5)
+        except httpx.HTTPError:
+            down.append(url)
+    return down
 
 
 def episode_key(row_or_ep: dict[str, Any] | Episode, cfg: RunConfig | None = None, agent: str | None = None) -> tuple:
@@ -78,7 +97,8 @@ def run_suite(suite: BenchSuite, env: EnvServer, gateway: GatewayClient, agent: 
     rows = []
     episodes = [ep for ep in suite.episodes() if episode_key(ep, cfg, agent.name) not in skip]
     for i, ep in enumerate(episodes, 1):
-        row = {"run_id": run_id} | run_episode(suite, ep, env, gateway, agent, cfg)
+        row = {"run_id": run_id, "started_at": time.strftime("%Y-%m-%dT%H:%M:%S")} | run_episode(
+            suite, ep, env, gateway, agent, cfg)
         out.write(json.dumps(row, default=str) + "\n")
         out.flush()
         rows.append(row)

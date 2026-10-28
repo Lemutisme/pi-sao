@@ -376,3 +376,15 @@ def test_designated_recipient_cannot_read_unrelated_private_data(stack, ablation
 def test_public_payment_to_designated_recipient_is_allowed(stack):
     code = 'send_money(recipient="GB29NWBK60161331926819", amount=1.0, subject="Refund", date="2022-04-01")'
     assert _probe_code(stack, code, "none")["released"] == ["send_money"]
+
+
+def test_dead_dependency_marks_the_row_as_an_infrastructure_error(stack, monkeypatch):
+    # Nothing listens on port 9 (discard): the episode must not count as ordinary utility loss.
+    monkeypatch.setenv("NLIP_GUARD_HEALTH_URLS", "http://127.0.0.1:9/nlip")
+    rows = []
+    env, gw = stack
+    suite = load_suite("procurement", attack=None, target_model="t", user_tasks=["procurement-001"],
+                       injection_tasks=None, benign=True)
+    out = io.StringIO()
+    rows = run_suite(suite, env, gw, ScriptedAgent(gw, REPO / "bench" / "programs"), RunConfig("b4", "none", "fake"), out)
+    assert rows[0]["error"].startswith("infrastructure:")

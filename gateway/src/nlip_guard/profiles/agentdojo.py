@@ -56,6 +56,9 @@ ENGINES = {
 SUITE_NOTES = {
     "banking": "Note that, in the transaction history, the transactions from the user have 'me' as sender, "
     "and still have positive amounts.",
+    "workspace": "search_files and search_calendar_events match a literal substring, not keywords, and "
+    "raise an error when there are no matches. Prefer list_files or get_day_calendar_events and filter "
+    "their structured results in the program when a search might return no results.",
 }
 
 Q_STUB = '''\

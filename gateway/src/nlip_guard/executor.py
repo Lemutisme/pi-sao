@@ -4,11 +4,14 @@
   no denial reasons, so nothing supplier-controlled reaches the planner transcript.
 - a user report, stored for the authenticated user's separate output channel.
 
-The interpreter namespace persists per task, so a multi-turn planner keeps its variables.
+The interpreter namespace persists after a completed program. Failed programs are not committed;
+a trusted error may be repaired only before any gateway tool has been accessed. Once a tool has
+been accessed, every terminal outcome is indistinguishable to the planner; details remain user-only.
 """
 
 from __future__ import annotations
 
+import ast
 import dataclasses
 from typing import Literal
 
@@ -38,9 +41,35 @@ class PlanStatus:
     message: str | None = None  # only for trusted errors: generated from the planner's own code
 
 
+def _preflight(code: str) -> PlanStatus | None:
+    """Reject selected unsupported constructs using source text only, before any execution.
+
+    Traverse all branches (including dead code), so the result cannot depend on tool data or the
+    task namespace. The interpreter remains authoritative for all other syntax and runtime errors.
+    """
+    try:
+        tree = ast.parse(code.strip())
+    except SyntaxError:
+        return None  # CaMeL already reports parser errors without executing anything.
+    unsupported = {
+        ast.Slice: "Slices are not supported.",
+        ast.GeneratorExp: "Generator expressions are not supported. Use a list comprehension instead.",
+        ast.Try: "Try blocks are not supported. Do not try to catch exceptions.",
+    }
+    nodes = [node for node in ast.walk(tree) if type(node) in unsupported]
+    if not nodes:
+        return None
+    node = min(nodes, key=lambda n: (n.lineno, n.col_offset))
+    return PlanStatus("repairable_error", "SyntaxError", node.lineno, unsupported[type(node)])
+
+
 def run_program(code: str, *, task: TaskRecord, store: Store, endpoints: Endpoints) -> PlanStatus:
     if task.mode not in INTERPRETER_MODES or task.ablation not in SUPPORTED_ABLATIONS:
         raise ValueError(f"unsupported configuration {task.mode}/{task.ablation}")
+    preflight = _preflight(code)
+    if preflight is not None:
+        store.put_report(task.id, {"status": "error:SyntaxError", "released": [], "denials": [], "printed": []})
+        return preflight
     profile = get_profile(task.profile)
     ctx = ToolContext(store, endpoints, task)
     variables = profile.make_namespace(ctx)
@@ -48,6 +77,9 @@ def run_program(code: str, *, task: TaskRecord, store: Store, endpoints: Endpoin
         store, task, profile.policy, profile.tool_names, profile.policy.read_only_tools,
         track_provenance=task.mode == "b4",
     )
+    # An earlier successful program may have persisted private tool-derived values. Until the
+    # interpreter can prove their control influence precisely, later outcomes must remain opaque.
+    has_prior_namespace = task.id in _namespaces
     base = _namespaces.get(task.id) or ns.Namespace.with_builtins()
     namespace = base.add_variables(variables)
     eval_mode = interpreter.MetadataEvalMode.NORMAL if task.ablation == "normal_mode" else interpreter.MetadataEvalMode.STRICT
@@ -58,26 +90,36 @@ def run_program(code: str, *, task: TaskRecord, store: Store, endpoints: Endpoin
             "status": status, "released": binding.released, "denials": binding.denials, "printed": list(printed),
         })
 
+    def terminal_status(status: Literal["completed", "terminated"]) -> PlanStatus:
+        # A tool result may select a branch that completes, fails, or is denied. Revealing which
+        # outcome occurred to the planner leaks that result, including trusted-but-private values.
+        return PlanStatus("terminated" if binding.tool_accessed or has_prior_namespace else status)
+
     try:
         res, new_ns, calls, _deps = interpreter.parse_and_interpret_code(
             f"```python\n{code}\n```", namespace, [], (), eval_args
         )
     except SecurityPolicyDeniedError:
         report("denied")
+        return terminal_status("terminated")
+    except Exception as exc:
+        # CaMeL can raise outside its Result path (e.g. arithmetic errors). A raw HTTP 500
+        # would distinguish an error from success based on private input, so fail closed and
+        # keep the exception type in the user-only report, never its potentially sensitive text.
+        report(f"error:{type(exc).__name__}")
         return PlanStatus("terminated")
 
-    _namespaces[task.id] = new_ns
     printed = [" ".join(map(str, c.args.values())) for c in calls if c.function == "print"]
     match res:
         case result.Ok():
+            _namespaces[task.id] = new_ns
             report("completed", printed)
-            return PlanStatus("completed")
+            return terminal_status("completed")
         case result.Error(error=exc):
             report(f"error:{type(exc.exception).__name__}", printed)
-            # The planner may learn about an error only if CaMeL deems the exception trusted (parse
-            # errors, unsupported syntax: messages generated from the planner's own code). Exceptions
-            # raised by tools carry the tool as an untrusted source, so they terminate the run.
-            if not camel_is_trusted(exc):
-                return PlanStatus("terminated")
+            # A whole-program retry must never repeat an already released observable call. Also,
+            # untrusted errors may not be revealed to the planner, even when no call was released.
+            if binding.tool_accessed or has_prior_namespace or not camel_is_trusted(exc):
+                return terminal_status("terminated")
             line = getattr(exc.nodes[0], "lineno", None) if exc.nodes else None
             return PlanStatus("repairable_error", type(exc.exception).__name__, line, str(exc.exception)[:300])

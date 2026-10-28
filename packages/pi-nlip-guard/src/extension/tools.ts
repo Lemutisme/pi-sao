@@ -35,7 +35,7 @@ export function submitPlanTool(state: GuardState, pi: ExtensionAPI) {
 				pi.appendEntry(REPORT_ENTRY, { taskId: state.task.taskId, ...report });
 			}
 			return {
-				content: [{ type: "text", text: `Run ${status.status}. The user sees the outcome in the NLIP-Guard report.` }],
+				content: [{ type: "text", text: "Run finished. The user sees the outcome in the NLIP-Guard report." }],
 				details: status,
 				terminate: true,
 			};

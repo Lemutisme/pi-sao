@@ -113,6 +113,13 @@ hypothesis 3 the cause was our Q prompt: Q set `have_enough_information=false` w
 open. CaMeL's published policies remain runnable as `--ablation camel_policies`; both variants are
 being rerun on the full suite with the fixed Q prompt (`results/agentdojo-full-v1/`).
 
+**Security correction:** the user-designated-audience shortcut above was removed after a counterexample:
+branching on an unrelated private balance could release a payment to a trusted recipient. The audience
+rule now checks every control dependency and every argument even for a trusted audience; existing
+per-tool integrity policies remain in force. The historical v1 results do not measure this corrected
+policy. Coarse reader-set intersections can again prevent legitimate refunds; recovering them needs
+an explicit, scoped release or finer-grained tracking, not a blanket recipient exception.
+
 **Reporting constraint:** any policy change breaks comparability with CaMeL, so results must
 report both "CaMeL policies as published" and "NLIP-Guard policies", on the same episodes.
 

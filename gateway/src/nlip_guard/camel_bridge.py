@@ -93,6 +93,7 @@ class TaskBinding:
     track_provenance: bool = True
     denials: list[str] = dataclasses.field(default_factory=list)
     released: list[dict[str, Any]] = dataclasses.field(default_factory=list)  # allowed state-changing calls
+    tool_accessed: bool = False  # any gateway tool may make later status data-dependent
     _ids: Iterator[int] = dataclasses.field(default_factory=itertools.count)
 
 
@@ -148,6 +149,7 @@ class GuardEngine:
     ) -> SecurityPolicyResult:
         if tool_name not in self.b.gateway_tools:
             return Allowed()  # interpreter builtins and classes; Denied is ignored for them anyway
+        self.b.tool_accessed = True
         dependencies = list(dependencies)
         for engine in self.engines:
             res = engine.check_policy(tool_name, kwargs, dependencies)

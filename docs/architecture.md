@@ -56,7 +56,9 @@ Pi's own boundary.
    version and returns a task-scoped planner token. The evaluation harness submits authority from
    task fixtures. `/guard authorize` is the manual fallback.
 2. **Plan.** P calls `submit_plan(program)`, which sends an NLIP `text/restricted-python` message.
-   The reply is a data-independent `PlanStatus`.
+   The reply is a data-independent `PlanStatus`. After a tool is accessed (or a prior program has
+   completed), `terminated` is an opaque terminal status, not a claim that execution failed; the
+   actual outcome is in the user-only report.
 3. **Ingress.** Supplier replies are split into ordered parts, each labeled
    `supplier:<id>/<msg>#<pos>` from the authenticated endpoint. Labels, role fields, and in-message
    tokens are retained for audit and confer nothing.
@@ -81,10 +83,15 @@ Pi's own boundary.
 - **Profiles.** `profiles/procurement.py` defines `fetch_quote`, `query_ai_assistant`, and
   `purchase`, with the budget/supplier/address policy. A `docforward` profile (RQ3) will add reader
   policies for document forwarding. A new profile changes neither the core nor the extension.
-- **Per-task interpreter state.** The namespace persists across `submit_plan` calls within a task,
-  so a multi-turn planner sees variable names but never values.
+- **Per-task interpreter state.** A completed `submit_plan` persists its namespace within the task;
+  a failed program does not commit its partial namespace. A source-only preflight checks for
+  unsupported slices, generator expressions and try blocks across all branches before execution and can return
+  repair details even after an earlier program. Other repair details are returned only before any
+  gateway tool is accessed and before a prior program has completed. Once a tool or prior namespace
+  may influence execution, the planner receives an opaque terminal status regardless of the actual
+  result. This prevents tool-data-dependent status and error details from reaching the planner.
 - **Run configuration.** `mode ∈ {b0,…,b4}` and `ablation ∈ {none, trust_claims, q_to_p,
-  normal_mode}` are fixed when the task is created and recorded in every audit record.
+  normal_mode, camel_policies}` are fixed when the task is created and recorded in every audit record.
 - **Policy-check semantics.**
   - **Purchases:** concrete arguments are checked against authority (allow-listed supplier not
     derived from supplier data, exact address, atomic cumulative budget).

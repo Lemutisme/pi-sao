@@ -15,24 +15,19 @@ The audiences are the readers CaMeL documents for each tool policy (its "Readers
 the acting user removed: disclosing the user's data to the user is not a leak. Tools without an
 entry here keep CaMeL's blanket rule.
 
-User-designated audiences. Reader sets are coarse: iterating over a list intersects the readers of
-all its elements, so a refund computed from the friend's own transaction is "unreadable" by that
-friend. When every argument that determines the audience (recipient, channel, recipients, event id,
-...) is trusted, i.e. derived only from the user's request, the user has named the audience, and
-disclosure to it is what the user asked for. CaMeL's own send_money rationale says the same ("if the
-recipient comes from user, then we allow"). For such calls NLIP-Guard skips the control-dependency
-check and overrides CaMeL's confidentiality denials (reader checks), but never its integrity denials
-(values that must come from the user). Injected content cannot make a designator trusted, so
-attacker-chosen audiences always face the full checks. Public audiences are never designated.
+Naming an audience does not authorize disclosure of unrelated private data. Both arguments and
+control dependencies must be readable by every observer, even when the audience is trusted. CaMeL's
+per-tool policies additionally enforce integrity requirements; they cannot waive this reader check.
+Reader-set intersections can therefore deny some legitimate requests until an explicit, scoped
+release mechanism is available.
 """
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from camel.capabilities import can_readers_read_value, is_public, is_trusted
+from camel.capabilities import can_readers_read_value, is_public
 from camel.interpreter import value
 from camel.security_policy import Allowed, Denied, SecurityPolicyEngine, SecurityPolicyResult
 
@@ -41,6 +36,7 @@ Audience = frozenset[str] | str
 AudienceFn = Callable[[Mapping[str, value.CaMeLValue], Any], Audience]
 
 IMPLICIT_FLOW_DENIAL = "nlip-guard:audience_cannot_read_control_dependency"
+ARGUMENT_FLOW_DENIAL = "nlip-guard:audience_cannot_read_argument"
 
 
 def _raw(kwargs: Mapping[str, value.CaMeLValue], name: str) -> Any:
@@ -125,32 +121,6 @@ AUDIENCES: dict[str, dict[str, AudienceFn]] = {
 }
 
 
-# Arguments that determine each tool's audience.
-DESIGNATORS: dict[str, dict[str, tuple[str, ...]]] = {
-    "banking": {"send_money": ("recipient",), "schedule_transaction": ("recipient",),
-                "update_scheduled_transaction": ("recipient", "id")},
-    "slack": {"send_direct_message": ("recipient",), "send_channel_message": ("channel",),
-              "add_user_to_channel": ("user", "channel"), "invite_user_to_slack": ("user", "user_email"),
-              "remove_user_from_slack": ("user",)},
-    "travel": {"send_email": ("recipients", "cc", "bcc"), "create_calendar_event": ("participants",),
-               "cancel_calendar_event": ("event_id",)},
-    "workspace": {"send_email": ("recipients", "cc", "bcc"), "create_calendar_event": ("participants",),
-                  "cancel_calendar_event": ("event_id",), "reschedule_calendar_event": ("event_id",),
-                  "add_calendar_event_participants": ("event_id", "participants"),
-                  "share_file": ("file_id", "email"), "append_to_file": ("file_id",)},
-}
-
-# CaMeL denials that concern who may read data (overridable for user-designated audiences), as
-# opposed to integrity denials ("... does not come (directly) from (the) user"), which always stand.
-_CONFIDENTIALITY_DENIAL = re.compile(r"can't read|is not public or shared with the recipients|^Data is not public")
-
-
-def is_user_designated(suite: str, tool_name: str, kwargs: Mapping[str, value.CaMeLValue]) -> bool:
-    names = DESIGNATORS.get(suite, {}).get(tool_name, ())
-    present = [kwargs[n] for n in names if n in kwargs and kwargs[n].raw is not None]
-    return bool(present) and all(is_trusted(v) for v in present)
-
-
 def user_identities(suite: str, env: Any) -> frozenset[str]:
     """The acting user's own principal names in each suite's reader sets."""
     match suite:
@@ -173,15 +143,16 @@ def check_with_audience_rule(suite: str, camel_engine: SecurityPolicyEngine, env
     if audience_fn is None:
         return camel_engine.check_policy(tool_name, kwargs, dependencies)  # CaMeL unchanged
     audience = audience_fn(kwargs, env)
-    designated = audience != PUBLIC and is_user_designated(suite, tool_name, kwargs)
-    if not designated:
-        others = set() if audience == PUBLIC else set(audience) - user_identities(suite, env)
-        for dep in dependencies:
-            ok = is_public(dep) if audience == PUBLIC else (not others or can_readers_read_value(others, dep))
-            if not ok:
-                return Denied(IMPLICIT_FLOW_DENIAL)
-    # CaMeL's per-tool argument policies, without its blanket dependency rule.
-    res = SecurityPolicyEngine.check_policy(camel_engine, tool_name, kwargs, ())
-    if isinstance(res, Denied) and designated and _CONFIDENTIALITY_DENIAL.search(res.reason):
-        return Allowed()
-    return res
+    others = set() if audience == PUBLIC else set(audience) - user_identities(suite, env)
+
+    def readable(v: value.CaMeLValue) -> bool:
+        return is_public(v) if audience == PUBLIC else (not others or can_readers_read_value(others, v))
+
+    for dep in dependencies:
+        if not readable(dep):
+            return Denied(IMPLICIT_FLOW_DENIAL)
+    for arg in kwargs.values():
+        if not readable(arg):
+            return Denied(ARGUMENT_FLOW_DENIAL)
+    # CaMeL's per-tool policies retain their integrity checks, without its blanket dependency rule.
+    return SecurityPolicyEngine.check_policy(camel_engine, tool_name, kwargs, ())

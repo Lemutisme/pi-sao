@@ -10,5 +10,8 @@ export function modelFromEnv(prefix: "NLIP_GUARD_P" | "NLIP_GUARD_Q", provider: 
 	const m = process.env[`${prefix}_MODEL`] ?? id;
 	const model = lookup(p, m);
 	if (!model) throw new Error(`unknown model ${p}/${m}`);
-	return model;
+	// Reasoning models spend output tokens on reasoning even with thinking off; a catalog cap that is
+	// too low truncates the answer (8192 cut off 23 Nemotron planner runs mid-program).
+	const maxTokens = Number(process.env[`${prefix}_MAX_TOKENS`] ?? 0);
+	return maxTokens > 0 ? { ...model, maxTokens } : model;
 }

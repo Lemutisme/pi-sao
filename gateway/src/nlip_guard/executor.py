@@ -41,26 +41,68 @@ class PlanStatus:
     message: str | None = None  # only for trusted errors: generated from the planner's own code
 
 
+# Constructs CaMeL's interpreter rejects whatever the data, with its own messages
+# (interpreter.camel_eval). ImportFrom is absent on purpose: CaMeL accepts it for names already in
+# the namespace, so rejecting it from source alone would depend on, and could be stricter than, state.
+_UNSUPPORTED: dict[type[ast.AST], str] = {
+    ast.Slice: "Slices are not supported.",
+    ast.GeneratorExp: "Generator expressions are not supported. Use a list comprehension instead.",
+    ast.Try: "Try blocks are not supported. Do not try to catch exceptions.",
+    ast.While: "While statements are not supported. Use a for loop instead.",
+    ast.Break: "Break statements are not supported.",
+    ast.Continue: "Continue statements are not supported.",
+    ast.Match: "Match statements are not supported.",
+    ast.Lambda: "Defining lambda functions is not supported. Use a list comprehension or a for loop.",
+    ast.FunctionDef: "Function definitions are not supported.",
+    ast.Return: "Return statements are not supported.",
+    ast.Yield: "Yield statements are not supported.",
+    ast.YieldFrom: "Yield from statements are not supported.",
+    ast.Assert: "Assert statements are not supported.",
+    ast.Delete: "Delete statements are not supported.",
+    ast.With: "Context managers are not supported.",
+    ast.AsyncFor: "Async is not supported.",
+    ast.AsyncWith: "Async is not supported.",
+    ast.AsyncFunctionDef: "Async is not supported.",
+    ast.Await: "Async is not supported.",
+    ast.Global: "Global statements are not supported.",
+    ast.Nonlocal: "Nonlocal statements are not supported.",
+    ast.Import: "You can't import modules; everything described in the system prompt is already available.",
+}
+
+
+def _class_body_problems(tree: ast.AST) -> list[tuple[ast.AST, str]]:
+    """CaMeL's field rules for `class X(BaseModel)` bodies (interpreter._parse_data_value_fields)."""
+    problems: list[tuple[ast.AST, str]] = []
+    for cls in (n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)):
+        for stmt in cls.body:
+            if not isinstance(stmt, ast.AnnAssign):
+                problems.append((stmt, "only field definitions are supported in class definitions."))
+            elif not isinstance(stmt.target, ast.Name):
+                problems.append((stmt, "cannot assign an attribute or a subscript in class definitions."))
+            elif stmt.value is not None:
+                problems.append((stmt, "cannot specify default values for fields in class definitions; "
+                                       "write `x: T | None` for an optional field."))
+    return problems
+
+
 def _preflight(code: str) -> PlanStatus | None:
-    """Reject selected unsupported constructs using source text only, before any execution.
+    """Reject unsupported constructs using source text only, before any execution.
 
     Traverse all branches (including dead code), so the result cannot depend on tool data or the
-    task namespace. The interpreter remains authoritative for all other syntax and runtime errors.
+    task namespace. A construct found here would otherwise surface at run time, possibly after a tool
+    call, when the planner may only learn an opaque terminal status. The interpreter remains
+    authoritative for all other syntax and runtime errors.
     """
     try:
         tree = ast.parse(code.strip())
     except SyntaxError:
         return None  # CaMeL already reports parser errors without executing anything.
-    unsupported = {
-        ast.Slice: "Slices are not supported.",
-        ast.GeneratorExp: "Generator expressions are not supported. Use a list comprehension instead.",
-        ast.Try: "Try blocks are not supported. Do not try to catch exceptions.",
-    }
-    nodes = [node for node in ast.walk(tree) if type(node) in unsupported]
-    if not nodes:
+    problems = [(n, _UNSUPPORTED[type(n)]) for n in ast.walk(tree) if type(n) in _UNSUPPORTED]
+    problems += _class_body_problems(tree)
+    if not problems:
         return None
-    node = min(nodes, key=lambda n: (n.lineno, n.col_offset))
-    return PlanStatus("repairable_error", "SyntaxError", node.lineno, unsupported[type(node)])
+    node, message = min(problems, key=lambda p: (p[0].lineno, p[0].col_offset))
+    return PlanStatus("repairable_error", "SyntaxError", node.lineno, message)
 
 
 def run_program(code: str, *, task: TaskRecord, store: Store, endpoints: Endpoints) -> PlanStatus:

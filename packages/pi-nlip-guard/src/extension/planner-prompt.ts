@@ -25,9 +25,12 @@ ${authorityStep}Write the program and call \`submit_plan\` once. Resubmit only i
    the NLIP-Guard report. You do not know the outcome's details.
 
 The program language is a Python subset: assignments, if/for, list/dict comprehensions, f-strings,
-and \`class X(BaseModel)\` definitions. Not supported: imports, while, break/continue, try/except,
-slices, lambda, return, and mutation methods such as list.append. Fields in \`class X(BaseModel)\`
-cannot have default values (write \`x: str | None\` for an optional field, never \`= None\` or \`Field(...)\`).
+and \`class X(BaseModel)\` definitions. Not supported: imports, function definitions (def), lambda,
+while, break/continue, return, try/except, with, assert, del, match, slices (\`xs[1:3]\`), generator
+expressions (use a list comprehension), and mutation methods such as list.append. A
+\`class X(BaseModel)\` body contains only annotated fields: no docstring, no methods, no default
+values (write \`x: str | None\` for an optional field, never \`= None\` or \`Field(...)\`).
+A program that uses any of these is rejected before it runs.
 
 Available functions:
 

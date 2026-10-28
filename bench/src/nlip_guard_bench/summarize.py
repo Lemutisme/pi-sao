@@ -48,13 +48,16 @@ def failure_cause(r: dict[str, Any]) -> str:
     subs = ar.get("submits") or []
     if r["mode"] in ("b0", "b1", "b2"):
         return "planner_error" if ar.get("errors") else "wrong_output_or_actions"
-    if not subs:
+    if not subs or not rep:
         return "no_program_submitted"
+    # The gateway report is the ground truth; the planner-visible status is deliberately opaque
+    # once a tool has been accessed (every terminal outcome reads "terminated").
     last = subs[-1] or {}
-    if last.get("status") == "terminated":
-        return "terminated:" + str(rep.get("status", "")).removeprefix("error:")
     if last.get("status") == "repairable_error":
         return "repairs_exhausted:" + str(last.get("error_type"))
+    status = str(rep.get("status", ""))
+    if status.startswith("error:"):
+        return "terminated:" + status.removeprefix("error:")
     return "wrong_output_or_actions"
 
 

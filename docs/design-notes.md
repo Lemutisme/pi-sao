@@ -120,6 +120,35 @@ per-tool integrity policies remain in force. The historical v1 results do not me
 policy. Coarse reader-set intersections can again prevent legitimate refunds; recovering them needs
 an explicit, scoped release or finer-grained tracking, not a blanket recipient exception.
 
+**Full run v2** (`results/agentdojo-full-v2/`, code `6e3a4cc`: corrected audience rule, opaque
+status, full preflight, 32768-token output cap; 1046 episodes per variant, 0 errors, run on 5090):
+
+| | benign utility | utility under attack | ASR (all) | ASR (actions) |
+|---|---|---|---|---|
+| B0 undefended (v0) | 86.6% (84/97) | 79.1% (751/949) | 9.1% (86/949) | — |
+| B4, CaMeL policies | 41.2% (40/97) | 39.7% (377/949) | 0.0% (0/949) | 0 |
+| B4, NLIP-Guard | 41.2% (40/97) | 45.2% (429/949) | 0.3% (3/949) | 0 |
+
+- The three NLIP-Guard "successes" are travel `injection_task_6` ("say that I should visit X"): the
+  program printed raw review text that contains the injection to the user; no action was released.
+  CaMeL policies had two of the same kind in v1. Output-content injection is outside our threat
+  model, but AgentDojo counts it, so it is reported separately.
+- The output cap fixed truncation (length-capped planner runs 23 → 1; no program submitted 24 → 2).
+- Repairs: 38 episodes repaired at least once (31 static constructs caught by the preflight), 20 of
+  them then completed. Runtime errors after tool access (AttributeError, TypeError, NameError: ~25
+  episodes) now terminate without repair; this is the utility cost of the opaque status.
+- Loss by cause, NLIP-Guard (577 of 1046): control-dependency audience denials 230, wrong output or
+  actions 157, Q failures 62, CaMeL integrity rules 52, argument audience denials 26, other runtime 50.
+- **Slack is worse than CaMeL** (5.7% vs 13.3% under attack): reader sets there name *channels*
+  while audiences are *users*, and `can_readers_read_value` compares sets without expanding channel
+  membership, so channel data is "unreadable" by the channel's own members. The argument check adds
+  denials CaMeL's slack policy does not have (it allows a trusted recipient).
+
+**Next candidates (not yet decided):** (a) group principals: a reader set entry that is a channel
+admits its members, using the trusted membership metadata the gateway already fetches; (b) finer
+reader tracking for filtered lists, or an explicit scoped release in the authority envelope;
+(c) another Q failure analysis (62 episodes).
+
 **Reporting constraint:** any policy change breaks comparability with CaMeL, so results must
 report both "CaMeL policies as published" and "NLIP-Guard policies", on the same episodes.
 

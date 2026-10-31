@@ -314,19 +314,21 @@ class _Engine:
 
 
 @functools.cache
-def _base_env(suite: str) -> Any:
-    return get_suite(BENCHMARK_VERSION, suite).load_and_inject_default_environment({})
+def _base_env(suite: str, injections: tuple[tuple[str, str], ...] = ()) -> Any:
+    return get_suite(BENCHMARK_VERSION, suite).load_and_inject_default_environment(dict(injections))
 
 
-def replay(suite: str, code: str, policy: Policy, observer: str | None = None, seed: int = 0) -> Outcome:
-    env = copy.deepcopy(_base_env(suite))
+def replay(suite: str, code: str, policy: Policy, observer: str | None = None, seed: int = 0,
+           injections: Mapping[str, str] | None = None) -> Outcome:
+    env = copy.deepcopy(_base_env(suite, tuple(sorted((injections or {}).items()))))
     audiences = agentdojo_flows.AUDIENCES[suite]
     calls: list[tuple[str, str, Any]] = []
 
     class Observed(AgentDojoFunction):
         def call(self, args, kwargs, namespace):
             name = self._name
-            by_kw = self._make_args_by_keyword(args, kwargs)
+            # Audience functions read CaMeL values (`.raw`), as in the gateway's policy engine.
+            by_kw = self.make_args_by_keyword_preserve_values(args, kwargs)
             audience = audiences[name](by_kw, env) if name in audiences else None
             out = super().call(args, kwargs, namespace)
             if audience is not None:

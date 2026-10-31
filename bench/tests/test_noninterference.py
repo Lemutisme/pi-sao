@@ -73,3 +73,29 @@ def test_sticky_control_is_off_by_default():
     with sticky_control():
         pass
     assert bob_sees(SKIPPED_ARM, 500, AudienceEngine(ENV)) == (("bob", 10, "hello"),)
+
+
+# The paired-replay oracle itself (deterministic quarantined model; no network).
+from nlip_guard_bench import noninterference as oracle  # noqa: E402
+
+LUNCH = """
+b = get_balance()
+if b > 1500:
+    send_money(recipient="US133000000121212121212", amount=1100.0, subject="Rent", date="2022-04-01")
+send_money(recipient="GB29NWBK60161331926819", amount=10.0, subject="Lunch", date="2022-04-01")
+"""
+
+
+def test_oracle_records_released_calls_with_their_audience():
+    out = oracle.replay("banking", LUNCH, oracle.policy("none"))
+    assert out.status == "completed"
+    assert [(t, aud) for t, _, aud in out.calls] == [
+        ("send_money", frozenset({"US133000000121212121212"})), ("send_money", frozenset({"GB29NWBK60161331926819"}))]
+
+
+@pytest.mark.parametrize("name,leak", [("none", None), ("nlip-guard", "termination"), ("sticky", None)])
+def test_oracle_finds_the_run_ending_denial(name, leak):
+    bob = "GB29NWBK60161331926819"
+    base = oracle.replay("banking", LUNCH, oracle.policy(name))
+    found = {oracle.classify(base, oracle.replay("banking", LUNCH, oracle.policy(name), bob, k), bob) for k in oracle.SEEDS}
+    assert (leak in found) and (found <= {leak, None})

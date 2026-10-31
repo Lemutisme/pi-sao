@@ -22,7 +22,7 @@ from camel.security_policy import SecurityPolicyDeniedError
 
 from .camel_bridge import GuardEngine, TaskBinding
 from .endpoints import Endpoints
-from .implicit_flows import sticky_control
+from .implicit_flows import DenialRecorder, continue_on_denial, sticky_control
 from .profiles import ToolContext, get_profile
 from .store import Store, TaskRecord
 
@@ -30,7 +30,9 @@ INTERPRETER_MODES = {"b3", "b4"}
 DIRECT_MODES = {"b0"}  # the planner calls tools through /nlip/tool and reads results (TODO: b1, b2)
 # camel_policies: AgentDojo profiles use CaMeL's policies as published (blanket dependency rule).
 # sticky_control: NLIP-Guard's policies, with branch conditions kept in the control context (implicit_flows).
-SUPPORTED_ABLATIONS = {"none", "normal_mode", "camel_policies", "sticky_control"}  # TODO: trust_claims, q_to_p
+# robust_release: sticky control, denial without termination, and robust release of private values to
+# user-designated audiences (agentdojo_flows.check_with_robust_release).
+SUPPORTED_ABLATIONS = {"none", "normal_mode", "camel_policies", "sticky_control", "robust_release"}  # TODO: trust_claims, q_to_p
 
 _namespaces: dict[str, ns.Namespace] = {}  # task id -> interpreter namespace (process-local)
 
@@ -127,7 +129,9 @@ def run_program(code: str, *, task: TaskRecord, store: Store, endpoints: Endpoin
     base = _namespaces.get(task.id) or ns.Namespace.with_builtins()
     namespace = base.add_variables(variables)
     eval_mode = interpreter.MetadataEvalMode.NORMAL if task.ablation == "normal_mode" else interpreter.MetadataEvalMode.STRICT
-    eval_args = interpreter.EvalArgs(GuardEngine(binding, profile.make_engines(binding, ctx)), eval_mode)
+    engine = GuardEngine(binding, profile.make_engines(binding, ctx))
+    robust = task.ablation == "robust_release"
+    eval_args = interpreter.EvalArgs(DenialRecorder(engine) if robust else engine, eval_mode)
 
     def report(status: str, printed: list[str] = ()) -> None:
         store.put_report(task.id, {
@@ -140,7 +144,7 @@ def run_program(code: str, *, task: TaskRecord, store: Store, endpoints: Endpoin
         return PlanStatus("terminated" if binding.tool_accessed or has_prior_namespace else status)
 
     try:
-        with sticky_control(task.ablation == "sticky_control"):
+        with sticky_control(task.ablation in ("sticky_control", "robust_release")), continue_on_denial(robust):
             res, new_ns, calls, _deps = interpreter.parse_and_interpret_code(
                 f"```python\n{code}\n```", namespace, [], (), eval_args
             )

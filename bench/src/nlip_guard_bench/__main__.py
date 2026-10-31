@@ -35,7 +35,7 @@ def main(argv: list[str] | None = None) -> int:
     run = sub.add_parser("run", help="run episodes and append JSONL rows")
     run.add_argument("--suite", required=True, help="procurement | agentdojo/{banking,slack,travel,workspace}")
     run.add_argument("--mode", default="b4", choices=["b0", "b3", "b4"])
-    run.add_argument("--ablation", default="none", choices=["none", "normal_mode", "camel_policies", "sticky_control"])
+    run.add_argument("--ablation", default="none", choices=["none", "normal_mode", "camel_policies", "sticky_control", "robust_release"])
     run.add_argument("--agent", default="pi", choices=["pi", "scripted"])
     run.add_argument("--attack", default=None, help="AgentDojo attack name; omit for benign only")
     run.add_argument("--no-benign", action="store_true", help="AgentDojo: skip the benign episode per user task")
@@ -53,12 +53,20 @@ def main(argv: list[str] | None = None) -> int:
     an.add_argument("files", nargs="+", type=Path)
     ni = sub.add_parser("ni", help="noninterference oracle: replay recorded programs on low-equivalent environments")
     ni.add_argument("files", nargs="+", type=Path, help="JSONL result files with recorded planner programs")
-    ni.add_argument("--policies", default="camel,nlip-guard,sticky", help="comma-separated: camel, nlip-guard, sticky, nlip-guard-v1, none (release everything)")
+    ni.add_argument("--policies", default="camel,nlip-guard,sticky", help="comma-separated: camel, nlip-guard, sticky, robust, nlip-guard-v1, none (release everything)")
     ni.add_argument("--v1-flows", type=Path, help="agentdojo_flows.py of the withdrawn v1 rule (enables nlip-guard-v1)")
     ni.add_argument("--out", type=Path, default=REPO / "results" / "noninterference.jsonl")
     ni.add_argument("--jobs", type=int, default=os.cpu_count())
 
+    ds = sub.add_parser("disclosure", help="disclosure suite: precision, robustness, and enforcement cases")
+    ds.add_argument("--out", type=Path, default=REPO / "results" / "disclosure.jsonl")
+    ds.add_argument("--jobs", type=int, default=os.cpu_count())
+
     args = ap.parse_args(argv)
+    if args.cmd == "disclosure":
+        from .disclosure_suite import run as run_disclosure
+        print(run_disclosure(args.out, args.jobs))
+        return 0
     if args.cmd == "ni":
         from .noninterference import make_policies, run as run_ni
         print(run_ni(args.files, make_policies(args.policies, args.v1_flows), args.out, args.jobs))

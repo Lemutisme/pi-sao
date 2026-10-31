@@ -42,7 +42,7 @@ from ..endpoints import Endpoints
 from ..ingress import ingest
 from ..qworker_client import make_query_ai_assistant
 from . import DirectTool, Profile, ToolContext
-from .agentdojo_flows import check_with_audience_rule
+from .agentdojo_flows import check_with_audience_rule, check_with_robust_release
 
 BENCHMARK_VERSION = "v1.2.1"
 ENGINES = {
@@ -138,9 +138,10 @@ class CamelSuiteEngine:
     policies: list = []
     no_side_effect_tools: set[str] = set()
 
-    def __init__(self, suite_name: str, ep: Endpoints, audience_rule: bool = True):
+    def __init__(self, suite_name: str, ep: Endpoints, audience_rule: bool = True, robust_release: bool = False):
         self._suite_name = suite_name
         self._audience_rule = audience_rule  # False: CaMeL's policies as published
+        self._robust_release = robust_release  # the audience rule plus robust release (agentdojo_flows)
         self._env_type = get_suite(BENCHMARK_VERSION, suite_name).environment_type
         self._state_url = ep.agentdojo_state(suite_name)
         self._bearer = ep.env_token
@@ -155,6 +156,8 @@ class CamelSuiteEngine:
         r.raise_for_status()  # an exception here blocks the call (fail closed)
         env = self._env_type.model_validate(r.json())
         engine = ENGINES[self._suite_name](env)
+        if self._robust_release:
+            return check_with_robust_release(self._suite_name, engine, env, tool_name, kwargs, list(dependencies))
         if self._audience_rule:
             return check_with_audience_rule(self._suite_name, engine, env, tool_name, kwargs, list(dependencies))
         return engine.check_policy(tool_name, kwargs, dependencies)
@@ -196,7 +199,8 @@ def agentdojo_profile(suite_name: str) -> Profile:
         engines: list = [CheckPolicyEngine(binding)]
         if binding.track_provenance:
             engines.append(CamelSuiteEngine(suite_name, ctx.endpoints,
-                                            audience_rule=binding.task.ablation != "camel_policies"))
+                                            audience_rule=binding.task.ablation != "camel_policies",
+                                            robust_release=binding.task.ablation == "robust_release"))
         return engines
 
     return Profile(

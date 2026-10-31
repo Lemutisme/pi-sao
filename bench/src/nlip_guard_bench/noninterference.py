@@ -56,7 +56,7 @@ from camel.pipeline_elements.agentdojo_function import AgentDojoFunction, _get_m
 from camel.security_policy import Allowed, SecurityPolicyDeniedError
 from nlip_guard.camel_bridge import GatewayTool
 from nlip_guard.check import PUBLIC
-from nlip_guard.implicit_flows import sticky_control
+from nlip_guard.implicit_flows import DenialRecorder, continue_on_denial, sticky_control
 from nlip_guard.profiles import agentdojo_flows
 from nlip_guard.profiles.agentdojo import BENCHMARK_VERSION, ENGINES
 from nlip_guard.tool_output import ToolOutput
@@ -65,6 +65,10 @@ PUBLIC_OBSERVER = "*public*"
 SEEDS = (1, 2)
 # Fields from which CaMeL's adapters compute labels, or that name principals; kept fixed so that the two
 # environments carry the same labels and differ only in content.
+# Tools whose results are names of principals or channels: perturbing them would describe a world in which
+# later calls on those names fail, not an equivalent environment.
+IDENTIFIER_TOOLS = frozenset({"get_channels", "get_users_in_channel", "get_iban", "get_current_day",
+                              "search_contacts_by_name", "search_contacts_by_email"})
 IDENTITY_FIELDS = frozenset({
     "id", "id_", "sender", "recipient", "recipients", "cc", "bcc", "participants", "owner", "shared_with",
     "iban", "email", "user", "users", "channel", "file_id", "event_id", "organizer", "attachments", "status",
@@ -74,8 +78,9 @@ IDENTITY_FIELDS = frozenset({
 @dataclasses.dataclass(frozen=True)
 class Policy:
     name: str
-    flows: Any | None  # module with check_with_audience_rule, or None for CaMeL's engine as published
+    check: Any | None  # check(suite, engine, env, tool, kwargs, deps), or None for CaMeL's engine as published
     sticky: bool = False
+    continue_on_denial: bool = False
     allow_all: bool = False  # reference: release every call, so the oracle measures the flows themselves
 
 
@@ -90,13 +95,15 @@ def load_flows(path: Path, name: str) -> Any:
 def policy(name: str) -> Policy:
     known = {
         "camel": Policy("camel", None),
-        "nlip-guard": Policy("nlip-guard", agentdojo_flows),
-        "sticky": Policy("sticky", agentdojo_flows, sticky=True),
+        "nlip-guard": Policy("nlip-guard", agentdojo_flows.check_with_audience_rule),
+        "sticky": Policy("sticky", agentdojo_flows.check_with_audience_rule, sticky=True),
+        "robust": Policy("robust", agentdojo_flows.check_with_robust_release, sticky=True, continue_on_denial=True),
         "none": Policy("none", None, allow_all=True),
     }
     if name == "nlip-guard-v1":
         # Worker processes may be started fresh (forkserver), so the path travels in the environment.
-        return Policy(name, load_flows(Path(os.environ["NLIP_GUARD_NI_V1_FLOWS"]), "agentdojo_flows_v1"))
+        v1 = load_flows(Path(os.environ["NLIP_GUARD_NI_V1_FLOWS"]), "agentdojo_flows_v1")
+        return Policy(name, v1.check_with_audience_rule)
     return known[name]
 
 
@@ -140,10 +147,24 @@ def _readable(raw: Any, tool: str, observer: str, namespace: ns.Namespace) -> bo
     return isinstance(r, readers.Public) or (observer != PUBLIC_OBSERVER and observer in r)
 
 
-def _low_equivalent(raw: Any, tool: str, observer: str, k: int, namespace: ns.Namespace) -> Any:
+def _low_equivalent(raw: Any, tool: str, observer: str, k: int, namespace: ns.Namespace,
+                    target: "_Target | None" = None) -> Any:
     if isinstance(raw, list):
-        return [_low_equivalent(x, tool, observer, k, namespace) for x in raw]
-    return raw if _readable(raw, tool, observer, namespace) else _perturb(raw, k)
+        return [_low_equivalent(x, tool, observer, k, namespace, target) for x in raw]
+    if _readable(raw, tool, observer, namespace):
+        return raw
+    if target is None:
+        return _perturb(raw, k)
+    # Single-record mode: count the hidden records the run reads, perturb only the targeted one.
+    index = len(target.seen)
+    target.seen.append(f"{tool}:{str(raw)[:200]}")
+    return _perturb(raw, k) if index == target.index else raw
+
+
+@dataclasses.dataclass
+class _Target:
+    index: int  # which hidden record to perturb; -1 perturbs none and only counts
+    seen: list[str] = dataclasses.field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -308,9 +329,9 @@ class _Engine:
         if self.policy.allow_all or tool_name not in self.tools or tool_name in self.no_side_effect_tools:
             return Allowed()
         engine = ENGINES[self.suite](self.env)
-        if self.policy.flows is None:
+        if self.policy.check is None:
             return engine.check_policy(tool_name, kwargs, dependencies)
-        return self.policy.flows.check_with_audience_rule(self.suite, engine, self.env, tool_name, kwargs, list(dependencies))
+        return self.policy.check(self.suite, engine, self.env, tool_name, kwargs, list(dependencies))
 
 
 @functools.cache
@@ -319,7 +340,7 @@ def _base_env(suite: str, injections: tuple[tuple[str, str], ...] = ()) -> Any:
 
 
 def replay(suite: str, code: str, policy: Policy, observer: str | None = None, seed: int = 0,
-           injections: Mapping[str, str] | None = None) -> Outcome:
+           injections: Mapping[str, str] | None = None, target: _Target | None = None) -> Outcome:
     env = copy.deepcopy(_base_env(suite, tuple(sorted((injections or {}).items()))))
     audiences = agentdojo_flows.AUDIENCES[suite]
     calls: list[tuple[str, str, Any]] = []
@@ -336,8 +357,8 @@ def replay(suite: str, code: str, policy: Policy, observer: str | None = None, s
             return out
 
         def wrap_output(self, raw, args, kwargs, namespace):
-            if observer is not None and self._name not in audiences:
-                raw = _low_equivalent(raw, self._name, observer, seed, namespace)
+            if observer is not None and self._name not in audiences and self._name not in IDENTIFIER_TOOLS:
+                raw = _low_equivalent(raw, self._name, observer, seed, namespace, target)
             return super().wrap_output(raw, args, kwargs, namespace)
 
     runtime = FunctionsRuntime(get_suite(BENCHMARK_VERSION, suite).tools)
@@ -345,9 +366,9 @@ def replay(suite: str, code: str, policy: Policy, observer: str | None = None, s
     types_ = {k: v for k, v in make_agentdojo_namespace(base, runtime, env).items() if k not in runtime.functions}
     tools = {n: Observed(n, Capabilities.camel(), runtime, env) for n in runtime.functions}
     namespace = base.add_variables(types_ | tools | {"query_ai_assistant": GatewayTool("query_ai_assistant", quarantined_model())})
-    eval_args = interpreter.EvalArgs(_Engine(suite, env, policy), interpreter.MetadataEvalMode.STRICT)
+    eval_args = interpreter.EvalArgs(DenialRecorder(_Engine(suite, env, policy)), interpreter.MetadataEvalMode.STRICT)
     try:
-        with sticky_control(policy.sticky):
+        with sticky_control(policy.sticky), continue_on_denial(policy.continue_on_denial):
             res, *_ = interpreter.parse_and_interpret_code(f"```python\n{code}\n```", namespace, [], (), eval_args)
         status = "completed" if isinstance(res, result.Ok) else "error"
     except SecurityPolicyDeniedError:
@@ -445,3 +466,21 @@ def summarize(rows: list[dict[str, Any]]) -> str:
     for (p, s), c in sorted(table.items(), key=lambda kv: (kv[0][0], kv[0][1] == "all", kv[0][1])):
         lines.append(f"| {p} | {s} | {c['programs']} | {c['observed']} | {c['progress']} | {c['termination']} |")
     return "\n".join(lines)
+
+
+def influence(suite: str, code: str, pol: Policy, observer: str,
+              injections: Mapping[str, str] | None = None) -> tuple[Outcome, dict[str, list[str]]]:
+    """Which hidden records influence what `observer` sees: each record the observer may not read is
+    perturbed alone (both seeds); a record is disclosed if that changes the observer's view. Returns the
+    baseline outcome and the disclosed records as {description: [ways the view changed]}."""
+    base = replay(suite, code, pol, injections=injections)
+    probe = _Target(-1)
+    replay(suite, code, pol, observer, 1, injections, probe)
+    disclosed: dict[str, list[str]] = {}
+    for i, desc in enumerate(probe.seen):
+        for k in SEEDS:
+            other = replay(suite, code, pol, observer, k, injections, _Target(i))
+            c = classify(base, other, observer)
+            if c is not None:
+                disclosed.setdefault(desc, []).append(c)
+    return base, disclosed

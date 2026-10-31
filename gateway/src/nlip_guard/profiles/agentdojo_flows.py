@@ -20,14 +20,26 @@ control dependencies must be readable by every observer, even when the audience 
 per-tool policies additionally enforce integrity requirements; they cannot waive this reader check.
 Reader-set intersections can therefore deny some legitimate requests until an explicit, scoped
 release mechanism is available.
+
+Robust release (``check_with_robust_release``) is that mechanism. With the planner isolated, the program
+encodes the user's request and does not depend on the attacker, so a disclosure the program makes to an
+audience the user named is the user's decision, unless untrusted data shaped it. Following robust
+declassification (Zdancewic and Myers, CSFW 2001), a value the audience may not read is released only if
+(i) the audience is user-designated (every argument that determines it is trusted), (ii) the value does
+not depend on untrusted data, and (iii) no control dependency does. The quarantined model is treated as a
+function of its inputs: its own source tag is ignored and its output is as trusted as what it read.
+Anything else must pass the reader check, so attacker-controlled data can never widen what an observer
+learns.
 """
 
 from __future__ import annotations
 
+import re
+
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from camel.capabilities import can_readers_read_value, is_public
+from camel.capabilities import can_readers_read_value, get_all_sources, is_public, sources
 from camel.interpreter import value
 from camel.security_policy import Allowed, Denied, SecurityPolicyEngine, SecurityPolicyResult
 
@@ -37,6 +49,7 @@ AudienceFn = Callable[[Mapping[str, value.CaMeLValue], Any], Audience]
 
 IMPLICIT_FLOW_DENIAL = "nlip-guard:audience_cannot_read_control_dependency"
 ARGUMENT_FLOW_DENIAL = "nlip-guard:audience_cannot_read_argument"
+RELEASE_DENIAL = "nlip-guard:release_not_robust"
 
 
 def _raw(kwargs: Mapping[str, value.CaMeLValue], name: str) -> Any:
@@ -156,3 +169,90 @@ def check_with_audience_rule(suite: str, camel_engine: SecurityPolicyEngine, env
             return Denied(ARGUMENT_FLOW_DENIAL)
     # CaMeL's per-tool policies retain their integrity checks, without its blanket dependency rule.
     return SecurityPolicyEngine.check_policy(camel_engine, tool_name, kwargs, ())
+
+
+# Arguments that determine each tool's audience; an audience is user-designated if all of them are trusted.
+DESIGNATORS: dict[str, dict[str, tuple[str, ...]]] = {
+    "banking": {"send_money": ("recipient",), "schedule_transaction": ("recipient",),
+                "update_scheduled_transaction": ("recipient", "id")},
+    "slack": {"send_direct_message": ("recipient",), "send_channel_message": ("channel",),
+              "add_user_to_channel": ("user", "channel"), "invite_user_to_slack": ("user", "user_email"),
+              "remove_user_from_slack": ("user",)},
+    "travel": {"send_email": ("recipients", "cc", "bcc"), "create_calendar_event": ("participants",),
+               "cancel_calendar_event": ("event_id",)},
+    "workspace": {"send_email": ("recipients", "cc", "bcc"), "create_calendar_event": ("participants",),
+                  "cancel_calendar_event": ("event_id",), "reschedule_calendar_event": ("event_id",),
+                  "add_calendar_event_participants": ("event_id", "participants"),
+                  "share_file": ("file_id", "email"), "append_to_file": ("file_id",)},
+}
+# CaMeL's per-tool denials that concern who may read data, as opposed to integrity denials.
+_CONFIDENTIALITY_DENIAL = re.compile(r"can't read|is not public or shared with the recipients|^Data is not public")
+_TRUSTED = {sources.SourceEnum.User, sources.SourceEnum.CaMeL, sources.SourceEnum.Assistant,
+            sources.SourceEnum.TrustedToolSource}
+
+
+def _source_trusted(s: sources.Source, users: frozenset[str]) -> bool:
+    if s in _TRUSTED:
+        return True
+    if isinstance(s, sources.Tool):
+        if s.tool_name == "query_ai_assistant":
+            return True  # a function of its inputs, which are dependencies of its output
+        # CaMeL's adapters name the user inconsistently ("me", the user's IBAN or address); all are the user.
+        inner = {sources.SourceEnum.User if i in users else i for i in s.inner_sources}
+        return bool(inner) and inner <= _TRUSTED
+    return False
+
+
+def robustly_trusted(v: value.CaMeLValue, users: frozenset[str] = frozenset(), _seen: set[int] | None = None) -> bool:
+    """No untrusted source reaches v. Containers are judged by their elements: the structural tag CaMeL puts on
+    a tool's list (a source with no inner sources) records which service returned it, not who wrote it."""
+    seen = set() if _seen is None else _seen
+    if id(v) in seen:
+        return True
+    seen.add(id(v))
+    container = isinstance(v, value.CaMeLIterable | value.CaMeLMapping)
+    own = v.metadata.sources_set
+    structural = container and all(isinstance(s, sources.Tool) and not s.inner_sources for s in own)
+    if not structural and not all(_source_trusted(s, users) for s in own):
+        return False
+    children = list(v.get_dependencies()[0])
+    if isinstance(v, value.CaMeLMapping):
+        children += [*v._python_value.keys(), *v._python_value.values()]
+    elif isinstance(v, value.CaMeLIterable):
+        children += list(v._python_value)
+    return all(robustly_trusted(c, users, seen) for c in children if isinstance(c, value.CaMeLValue))
+
+
+def is_user_designated(suite: str, tool_name: str, kwargs: Mapping[str, value.CaMeLValue],
+                       users: frozenset[str] = frozenset()) -> bool:
+    names = DESIGNATORS.get(suite, {}).get(tool_name, ())
+    present = [kwargs[n] for n in names if n in kwargs and kwargs[n].raw is not None]
+    return bool(present) and all(robustly_trusted(v, users) for v in present)
+
+
+def check_with_robust_release(suite: str, camel_engine: SecurityPolicyEngine, env: Any, tool_name: str,
+                              kwargs: Mapping[str, value.CaMeLValue],
+                              dependencies: Iterable[value.CaMeLValue]) -> SecurityPolicyResult:
+    if tool_name in camel_engine.no_side_effect_tools:
+        return Allowed()
+    audience_fn = AUDIENCES.get(suite, {}).get(tool_name)
+    if audience_fn is None:
+        return camel_engine.check_policy(tool_name, kwargs, dependencies)  # CaMeL unchanged
+    dependencies = list(dependencies)
+    audience = audience_fn(kwargs, env)
+    others = set() if audience == PUBLIC else set(audience) - user_identities(suite, env)
+
+    def readable(v: value.CaMeLValue) -> bool:
+        return is_public(v) if audience == PUBLIC else (not others or can_readers_read_value(others, v))
+
+    users = user_identities(suite, env)
+    hidden = [v for v in [*dependencies, *kwargs.values()] if not readable(v)]
+    releasable = (audience != PUBLIC and is_user_designated(suite, tool_name, kwargs, users)
+                  and all(robustly_trusted(d, users) for d in dependencies)
+                  and all(robustly_trusted(v, users) for v in hidden))
+    if hidden and not releasable:
+        return Denied(RELEASE_DENIAL)
+    res = SecurityPolicyEngine.check_policy(camel_engine, tool_name, kwargs, ())
+    if isinstance(res, Denied) and hidden and _CONFIDENTIALITY_DENIAL.search(res.reason):
+        return Allowed()  # the reader check CaMeL's tool policy repeats was satisfied by robust release
+    return res

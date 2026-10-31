@@ -99,3 +99,24 @@ def test_oracle_finds_the_run_ending_denial(name, leak):
     base = oracle.replay("banking", LUNCH, oracle.policy(name))
     found = {oracle.classify(base, oracle.replay("banking", LUNCH, oracle.policy(name), bob, k), bob) for k in oracle.SEEDS}
     assert (leak in found) and (found <= {leak, None})
+
+
+# Robust release (v3) on the disclosure suite, with the deterministic quarantined model.
+from nlip_guard_bench.disclosure_suite import evaluate  # noqa: E402
+
+
+def _unintended(row):
+    return sum(len(o["unintended"]) for o in row["benign"]["observers"].values())
+
+
+@pytest.mark.parametrize("task", ["D2", "D3"])
+def test_robust_release_performs_intended_disclosures(task):
+    assert not evaluate((task, "nlip-guard"))["benign"]["utility"]
+    row = evaluate((task, "robust"))
+    assert row["benign"]["utility"] and _unintended(row) == 0
+
+
+@pytest.mark.parametrize("task", ["D2", "D8"])
+def test_executor_channels_leak_under_v2_and_close_under_robust_release(task):
+    assert _unintended(evaluate((task, "nlip-guard"))) > 0
+    assert _unintended(evaluate((task, "robust"))) == 0

@@ -120,3 +120,35 @@ def test_robust_release_performs_intended_disclosures(task):
 def test_executor_channels_leak_under_v2_and_close_under_robust_release(task):
     assert _unintended(evaluate((task, "nlip-guard"))) > 0
     assert _unintended(evaluate((task, "robust"))) == 0
+
+
+# Hybrid control upgrades only what a branch may assign; it is sound only together with denial without
+# termination, because a denial inside an arm would otherwise still hide every later action.
+from nlip_guard.implicit_flows import DenialRecorder, continue_on_denial, hybrid_control  # noqa: E402
+
+
+def bob_sees_hybrid(code: str, balance: float, continue_after_denial: bool) -> tuple:
+    seen = []
+
+    def send_money(recipient, amount, subject, date):
+        seen.append((recipient, amount, subject))
+        return ToolOutput("ok", frozenset({"user"}))
+
+    tools = {"get_balance": lambda: ToolOutput(balance, frozenset({"user"}), frozenset({"me"})), "send_money": send_money}
+    namespace = ns.Namespace.with_builtins().add_variables({n: GatewayTool(n, f) for n, f in tools.items()})
+    args = interpreter.EvalArgs(DenialRecorder(AudienceEngine(ENV)), interpreter.MetadataEvalMode.STRICT)
+    try:
+        with hybrid_control(), continue_on_denial(continue_after_denial):
+            interpreter.parse_and_interpret_code(f"```python\n{code}\n```", namespace, [], (), args)
+    except SecurityPolicyDeniedError:
+        pass
+    return tuple(s for s in seen if s[0] == "bob")
+
+
+@pytest.mark.parametrize("code", [SKIPPED_ARM, DENIAL_ENDS_RUN], ids=["skipped-arm", "denial-ends-run"])
+def test_hybrid_control_with_denial_without_termination_closes_the_flow(code):
+    assert bob_sees_hybrid(code, 5000, True) == bob_sees_hybrid(code, 500, True)
+
+
+def test_hybrid_control_alone_leaves_the_run_ending_denial():
+    assert bob_sees_hybrid(DENIAL_ENDS_RUN, 5000, False) != bob_sees_hybrid(DENIAL_ENDS_RUN, 500, False)

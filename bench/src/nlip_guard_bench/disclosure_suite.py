@@ -142,7 +142,8 @@ send_money(recipient="{BOB}", amount=10.0, subject="Lunch", date="2022-04-01")
 ''', ("send_money", BOB), {BOB: lambda d: False}),
 ]
 
-POLICIES = ["none", "camel", "nlip-guard-v1", "nlip-guard", "sticky", "robust"]
+POLICIES = ["none", "camel", "nlip-guard-v1", "nlip-guard", "sticky", "robust", "elements", "robust-elements",
+            "robust-hybrid"]
 
 
 def evaluate(job: tuple[str, str]) -> dict[str, Any]:

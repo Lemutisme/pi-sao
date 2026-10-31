@@ -56,7 +56,8 @@ from camel.pipeline_elements.agentdojo_function import AgentDojoFunction, _get_m
 from camel.security_policy import Allowed, SecurityPolicyDeniedError
 from nlip_guard.camel_bridge import GatewayTool
 from nlip_guard.check import PUBLIC
-from nlip_guard.implicit_flows import DenialRecorder, continue_on_denial, sticky_control
+from nlip_guard.implicit_flows import (DenialRecorder, continue_on_denial, element_precision, hybrid_control,
+                                       sticky_control)
 from nlip_guard.profiles import agentdojo_flows
 from nlip_guard.profiles.agentdojo import BENCHMARK_VERSION, ENGINES
 from nlip_guard.tool_output import ToolOutput
@@ -81,6 +82,8 @@ class Policy:
     check: Any | None  # check(suite, engine, env, tool, kwargs, deps), or None for CaMeL's engine as published
     sticky: bool = False
     continue_on_denial: bool = False
+    elements: bool = False  # element precision for containers (implicit_flows.element_precision)
+    hybrid: bool = False  # hybrid control instead of sticky control (implicit_flows.hybrid_control)
     allow_all: bool = False  # reference: release every call, so the oracle measures the flows themselves
 
 
@@ -98,6 +101,11 @@ def policy(name: str) -> Policy:
         "nlip-guard": Policy("nlip-guard", agentdojo_flows.check_with_audience_rule),
         "sticky": Policy("sticky", agentdojo_flows.check_with_audience_rule, sticky=True),
         "robust": Policy("robust", agentdojo_flows.check_with_robust_release, sticky=True, continue_on_denial=True),
+        "elements": Policy("elements", agentdojo_flows.check_with_audience_rule, elements=True),
+        "robust-elements": Policy("robust-elements", agentdojo_flows.check_with_robust_release, sticky=True,
+                                  continue_on_denial=True, elements=True),
+        "robust-hybrid": Policy("robust-hybrid", agentdojo_flows.check_with_robust_release,
+                                continue_on_denial=True, elements=True, hybrid=True),
         "none": Policy("none", None, allow_all=True),
     }
     if name == "nlip-guard-v1":
@@ -370,7 +378,8 @@ def replay(suite: str, code: str, policy: Policy, observer: str | None = None, s
     namespace = base.add_variables(types_ | tools | {"query_ai_assistant": GatewayTool("query_ai_assistant", quarantined_model())})
     eval_args = interpreter.EvalArgs(DenialRecorder(_Engine(suite, env, policy)), interpreter.MetadataEvalMode.STRICT)
     try:
-        with sticky_control(policy.sticky), continue_on_denial(policy.continue_on_denial):
+        with sticky_control(policy.sticky), continue_on_denial(policy.continue_on_denial), \
+                element_precision(policy.elements), hybrid_control(policy.hybrid):
             res, *_ = interpreter.parse_and_interpret_code(f"```python\n{code}\n```", namespace, [], (), eval_args)
         status = "completed" if isinstance(res, result.Ok) else "error"
     except SecurityPolicyDeniedError:

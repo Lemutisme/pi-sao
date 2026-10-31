@@ -200,7 +200,7 @@ def agentdojo_profile(suite_name: str) -> Profile:
         if binding.track_provenance:
             engines.append(CamelSuiteEngine(suite_name, ctx.endpoints,
                                             audience_rule=binding.task.ablation != "camel_policies",
-                                            robust_release=binding.task.ablation == "robust_release"))
+                                            robust_release=binding.task.ablation.startswith("robust_release")))
         return engines
 
     return Profile(

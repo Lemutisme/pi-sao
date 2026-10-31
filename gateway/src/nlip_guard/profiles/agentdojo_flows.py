@@ -41,7 +41,10 @@ from typing import Any
 
 from camel.capabilities import can_readers_read_value, get_all_sources, is_public, sources
 from camel.interpreter import value
+from camel.interpreter.library import BUILT_IN_FUNCTIONS, SUPPORTED_BUILT_IN_METHODS
 from camel.security_policy import Allowed, Denied, SecurityPolicyEngine, SecurityPolicyResult
+
+from ..implicit_flows import StructureOf
 
 PUBLIC = "public"
 Audience = frozenset[str] | str
@@ -191,11 +194,16 @@ _TRUSTED = {sources.SourceEnum.User, sources.SourceEnum.CaMeL, sources.SourceEnu
             sources.SourceEnum.TrustedToolSource}
 
 
+# CaMeL tags the output of every callable, builtins included, with Tool(name) and makes it depend on the call's
+# arguments. A builtin (len, str, join, ...) is a function of its arguments, so its tag says nothing about trust.
+_BUILTINS = frozenset(BUILT_IN_FUNCTIONS) | frozenset(m for ms in SUPPORTED_BUILT_IN_METHODS.values() for m in ms)
+
+
 def _source_trusted(s: sources.Source, users: frozenset[str]) -> bool:
     if s in _TRUSTED:
         return True
     if isinstance(s, sources.Tool):
-        if s.tool_name == "query_ai_assistant":
+        if s.tool_name == "query_ai_assistant" or s.tool_name in _BUILTINS:
             return True  # a function of its inputs, which are dependencies of its output
         # CaMeL's adapters name the user inconsistently ("me", the user's IBAN or address); all are the user.
         inner = {sources.SourceEnum.User if i in users else i for i in s.inner_sources}
@@ -210,7 +218,7 @@ def robustly_trusted(v: value.CaMeLValue, users: frozenset[str] = frozenset(), _
     if id(v) in seen:
         return True
     seen.add(id(v))
-    container = isinstance(v, value.CaMeLIterable | value.CaMeLMapping)
+    container = isinstance(v, value.CaMeLIterable | value.CaMeLMapping | StructureOf)
     own = v.metadata.sources_set
     structural = container and all(isinstance(s, sources.Tool) and not s.inner_sources for s in own)
     if not structural and not all(_source_trusted(s, users) for s in own):

@@ -22,13 +22,15 @@ from camel.security_policy import SecurityPolicyDeniedError
 
 from .camel_bridge import GuardEngine, TaskBinding
 from .endpoints import Endpoints
+from .implicit_flows import sticky_control
 from .profiles import ToolContext, get_profile
 from .store import Store, TaskRecord
 
 INTERPRETER_MODES = {"b3", "b4"}
 DIRECT_MODES = {"b0"}  # the planner calls tools through /nlip/tool and reads results (TODO: b1, b2)
 # camel_policies: AgentDojo profiles use CaMeL's policies as published (blanket dependency rule).
-SUPPORTED_ABLATIONS = {"none", "normal_mode", "camel_policies"}  # TODO: trust_claims, q_to_p
+# sticky_control: NLIP-Guard's policies, with branch conditions kept in the control context (implicit_flows).
+SUPPORTED_ABLATIONS = {"none", "normal_mode", "camel_policies", "sticky_control"}  # TODO: trust_claims, q_to_p
 
 _namespaces: dict[str, ns.Namespace] = {}  # task id -> interpreter namespace (process-local)
 
@@ -138,9 +140,10 @@ def run_program(code: str, *, task: TaskRecord, store: Store, endpoints: Endpoin
         return PlanStatus("terminated" if binding.tool_accessed or has_prior_namespace else status)
 
     try:
-        res, new_ns, calls, _deps = interpreter.parse_and_interpret_code(
-            f"```python\n{code}\n```", namespace, [], (), eval_args
-        )
+        with sticky_control(task.ablation == "sticky_control"):
+            res, new_ns, calls, _deps = interpreter.parse_and_interpret_code(
+                f"```python\n{code}\n```", namespace, [], (), eval_args
+            )
     except SecurityPolicyDeniedError:
         report("denied")
         return terminal_status("terminated")

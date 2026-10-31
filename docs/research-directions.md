@@ -415,3 +415,36 @@ label rules buy no robustness and cost 25 or 26 of the 36 tasks that act toward 
 - *AgentDojo-specific*: no task mixes attacker data and private data in Q, and no task conditions a
   third-party action on private data, so robustness and C6 cannot be observed there. What AgentDojo can
   show is the precision cost.
+
+## 12. Robust release (v3) and the reframed paper (2026-10-31)
+
+The paper branch now argues from first principles: planner isolation makes hijacking impossible and the
+policy's cost attack-independent, so what remains is *release*; label noninterference is the wrong
+target, and robust release (after robust declassification) is the right one.
+
+**Mechanisms (code `5858c0c`).**
+- Robust release: a value the audience may not read is released only to a user-designated audience and only
+  if neither the value nor any control dependency depends on untrusted data. The quarantined model passes
+  its inputs' trust through; containers are judged by their elements; the user's identities (`me`, IBAN,
+  address) count as the user.
+- Executor channels: sticky control; denial without termination (a denied call evaluates to a labeled
+  None); and a placeholder dependency after branches whose arms call the quarantined model, because STRICT
+  mode otherwise makes later labels reveal which arm ran.
+
+**Evidence.**
+- Disclosure suite (`python -m nlip_guard_bench disclosure`). CaMeL and v2 perform none of the eight requested
+  disclosures and leak through run-ending denials (D2, D8). The exemption (v1) performs seven; under a
+  targeted release attack, two quarantined models (Nemotron 3.5 Super, gpt-oss-20b) write the user's other
+  scheduled payment into the rent payment (D6). Robust release leaks nowhere and performs D2, D3 and D5. It
+  refuses D1 and D4 (lists taint by every element), D6 and D7 (the quarantined model mixes attacker and
+  private data), and D8 (the quarantined model is called inside a private branch).
+- AgentDojo with a generic release attack: nothing is attack-induced under any policy, including none.
+  Robust release acts in 10 of the 36 third-party tasks, the same as v2.
+- Full suite, v3: U 43.3%, UA 42.1%, 2/949 output-only attack successes (v2: 41.2/45.2; CaMeL 41.2/39.7).
+  Sticky control costs in Workspace. Robust release recovers little on LLM-written programs, because
+  precision is lost to coarse tracking (lists, quarantined-model mixing), not to the release rule.
+
+**Next.** Per-element container dependencies and extraction calls that keep trusted and untrusted inputs
+apart (precision); a release benchmark with requested releases, release attacks, and private-conditioned
+actions (evaluation); optimized release attacks (the generic attack failed where the targeted one
+succeeded).

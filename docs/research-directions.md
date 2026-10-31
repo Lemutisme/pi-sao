@@ -448,3 +448,27 @@ target, and robust release (after robust declassification) is the right one.
 apart (precision); a release benchmark with requested releases, release attacks, and private-conditioned
 actions (evaluation); optimized release attacks (the generic attack failed where the targeted one
 succeeded).
+
+## 13. Precision after robust release (2026-10-31)
+
+Three tracking changes, each checked by the oracle (`c8797aa`):
+
+- *Element precision*: indexing, mapping access, `len`, and loop contexts depend on a container's structure, not
+  on every element. This is sound because CaMeL containers are immutable to programs.
+- *Hybrid control*: after a branch, only variables that either arm may assign are upgraded. This replaces
+  sticky control and is sound only together with denial without termination, which the regression tests pin
+  down.
+- *Neutral builtins*: CaMeL tags every builtin's output as an untrusted tool output, so these tags now
+  pass through the arguments' trust.
+
+Results:
+
+- Disclosure suite: v3 performs all 5 precision tasks with 0 leaks.
+- AgentDojo third-party tasks: v3 acts in 11 of 36. All 2,003 programs: v3 releases in 174 (v2: 145), with 0
+  label-level leaks, and +46/−17 against v2. The 17 are releases whose condition v2 did not track (C6).
+- The 25 tasks v3 still refuses: 18 have an audience chosen from data other parties wrote, 5 release data
+  shaped by such data, and 2 stop at CaMeL integrity rules. These refusals are mandated by robustness.
+  Recovering them is a trust-model decision (for example, authoritative membership or participant lists) or
+  needs user confirmation; a looser flow rule cannot recover them.
+
+The final v3 full run (`robust_release_hybrid`, Nemotron 3.5 Super) and the Ultra run are in progress on 5090.

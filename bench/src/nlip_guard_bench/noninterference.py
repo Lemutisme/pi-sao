@@ -287,8 +287,10 @@ def model_q(instruction: str, data: Any, output_schema: type) -> ToolOutput:
         tmp.replace(cache)
     if not payload.get("have_enough_information"):
         raise QFailure("not_enough_information")
+    # Models sometimes return the fields beside have_enough_information instead of nested under "result".
+    result_ = payload.get("result", {k: v for k, v in payload.items() if k != "have_enough_information"})
     try:
-        parsed = output_schema.model_validate(payload.get("result"))
+        parsed = output_schema.model_validate(result_)
     except pydantic.ValidationError as e:
         raise QFailure("schema_violation") from e
     return ToolOutput(parsed, frozenset({"tool:qworker"}), PUBLIC)

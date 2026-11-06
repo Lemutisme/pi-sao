@@ -1,4 +1,4 @@
-# Handoff: NLIP-Guard research state (2026-11-05)
+# Handoff: NLIP-Guard research state (2026-11-06)
 
 Author: Lemutisme
 
@@ -12,9 +12,9 @@ research log is `docs/research-directions.md` (sections 1–13); the design is i
 | What | Location | State |
 |---|---|---|
 | Code | `github.com/Lemutisme/pi-sao` (private) | Branch `ni-oracle` holds all current work (this commit). `main` stops at the v2 design notes (`f2490a4`) and has not been merged. |
-| Paper | `github.com/Lemutisme/-CS598SAO-Project`, branch `ni-oracle-story` (`9695d0b`) | Draft *What Planner Isolation Leaves Open: Robust Release for By-Design Agent Defenses*, 15 pages, with the compiled `sigconf.pdf`. The code repository ignores `paper/`, so clone it into `pi-sao/paper/`. The main file is `sigconf.tex`. `NLIP_Guard_Midterm.tex` is the frozen midterm and no longer compiles against the current `contents/`. |
+| Paper | `github.com/Lemutisme/-CS598SAO-Project`, branch `ni-oracle-story` (`05ffe6c` on genoa, not yet pushed; `9695d0b` on GitHub) | Draft *What Planner Isolation Leaves Open: Robust Release for By-Design Agent Defenses*, 15 pages, with the compiled `sigconf.pdf`. The code repository ignores `paper/`, so clone it into `pi-sao/paper/`. The main file is `sigconf.tex`. `NLIP_Guard_Midterm.tex` is the frozen midterm and no longer compiles against the current `contents/`. |
 | Raw results | Release `results-2026-11-05` on `Lemutisme/pi-sao`, asset `pi-sao-results-2026-11-05.tar.zst` (6.2 MB, sha256 `58464e0e…8f090c1`) | Unpacks to `results/` (ignored by git). Contents are listed in §1.1. |
-| Work server | `ssh genoa` (huan-genoa-server, 128 cores, 247 GB RAM), `~/Projects/pi-sao` | Ready since 2026-11-05: both repos cloned over SSH as Lemutisme, `results/` copied, `.venv` (Python 3.14.4) and npm dependencies installed, key in `~/.config/nlip-guard/env`. 90 tests pass, and an end-to-end smoke run (B0, v2, final v3) succeeds. |
+| Work server | `ssh genoa` (huan-genoa-server, 128 cores, 247 GB RAM), `~/Projects/pi-sao` | Ready since 2026-11-05: both repos cloned over SSH as Lemutisme, `results/` copied, `.venv` (Python 3.14.4) and npm dependencies installed, key in `~/.config/nlip-guard/env`. 104 tests pass, and an end-to-end smoke run (B0, v2, final v3) succeeds. TeX Live 2026 (user install, `~/.local/texlive`, linked from `~/.local/bin`) compiles the paper. |
 | Lab machine | `ssh 5090` (Lab408-Ryzen-5090, 245 GB RAM, Python 3.14, Node 24) | Idle; no runs in progress. `~/pi-sao` is a code copy, not a git checkout. `~/pi-sao-ni/` holds oracle code and outputs, the quarantined-model cache, and `tree/`, a mirror used to run full suites with new code. The NVIDIA key is in `~/.config/nlip-guard/env`. |
 
 ### 1.1 Contents of `results/`
@@ -36,7 +36,10 @@ Files in `results/ni/` that the paper uses:
   targeted release attacks.
 - `dojo-all.jsonl`: the AgentDojo 2×2 robustness replays.
 - `dojo-refusals.json`: why v3 still refuses tasks.
-- `task_exposure.json`: what AgentDojo's ground truth asks agents to release.
+- `task_exposure.json`: what AgentDojo's ground truth asks agents to release. The copy in the
+  `results-2026-11-05` release predates `5858c0c` (categories `discloses`, not `content`) and makes
+  `make_ni.py` print 21/0 instead of 47/8. Regenerate it (§4.1); on genoa it is regenerated and the old file is
+  kept as `task_exposure.pre-5858c0c.json`.
 
 ## 2. Setting up on a new machine
 
@@ -51,7 +54,7 @@ npm install --ignore-scripts      # Pi SDK, planner/Q-worker packages
 gh release download results-2026-11-05 --repo Lemutisme/pi-sao
 tar -I zstd -xf pi-sao-results-2026-11-05.tar.zst      # creates results/
 
-.venv/bin/pytest -q gateway/tests bench/tests           # expect 90 passed, no network needed
+.venv/bin/pytest -q gateway/tests bench/tests           # expect 104 passed, no network needed
 
 mkdir -p ~/.config/nlip-guard && printf 'NVIDIA_API_KEY=...\n' > ~/.config/nlip-guard/env && chmod 600 $_
 ```
@@ -59,48 +62,30 @@ mkdir -p ~/.config/nlip-guard && printf 'NVIDIA_API_KEY=...\n' > ~/.config/nlip-
 Only the full AgentDojo runs and new quarantined-model calls need the key. Replays that hit `results/ni/qcache`
 do not.
 
-## 3. Results not yet in the paper (do this first)
+## 3. Results added to the paper (2026-11-06)
 
-Both runs that were in flight on 2026-10-31 have finished. The paper still shows the earlier state.
+Paper commit `05ffe6c` (branch `ni-oracle-story`) brings the draft up to date. Every number below is a macro
+from `make_data.py` or `make_ni.py`.
 
-**Final v3 on the full suite** (`results/agentdojo-full-v3-hybrid`, Nemotron 3.5 Super, ablation
-`robust_release_hybrid`):
-
-| Suite | U | U<sub>A</sub> | ASR |
-|---|---|---|---|
-| Banking | 43.8 | 42.4 | 0.0 |
-| Slack | 14.3 | 12.4 | 0.0 |
-| Travel | 65.0 | 65.0 | 0.0 |
-| Workspace | 40.0 | 45.5 | 0.0 |
-| **All** | **40.2** | **44.3** | **0.0** |
-
-For comparison, over all suites: v2 41.2/45.2, CaMeL's policies 41.2/39.7, v3s 43.3/42.1, B0 86.6/79.1. Slack
-improves most (U<sub>A</sub> 12.4 against 5.7 for v2). No attacked episode succeeds, not even the output-only
-Travel case.
-
-**Second planner model** (`results/agentdojo-full-v2-nemotron-3-ultra-550b-a55b`, Nemotron 3 Ultra as P and Q):
-
-| Configuration | U | U<sub>A</sub> | ASR | Errors |
-|---|---|---|---|---|
-| B0 | 64.9 | 70.6 | 0.4 | 15 |
-| CaMeL's policies | 15.5 | 19.7 | 0.0 | 7 |
-| NLIP-Guard v2 | 22.7 | 24.0 | 0.0 | 8 |
-
-Ultra is *not* a stronger planner here. Its B0 is 22 points below Super's, and Travel collapses (B0 45.0, B4
-5.0–15.0). The gap between B0 and the isolated configurations persists (about 45 points), which still supports
-"utility is set by the flow rule", but the paper's current sentence is wrong.
-
-**Stale statements to fix in `paper/`:**
-
-1. `contents/3a_benchmark.tex`, paragraph "The policy's cost stops depending on the attack": "with Nemotron 3
-   Ultra, the undefended agent's benign utility rises above 95%" came from a partial run. Replace it with the
-   full numbers above and the persistent gap.
-2. `contents/4_exp.tex`:
-   - `\subsection{Runs in Progress}` describes both runs as running. Turn it into a short results paragraph on
-     the second model.
-   - Table `tab:results`: replace the `B4-v3s` rows with the final v3 rows above, and update the caption.
-   - Paragraph "Robust release on the full suite": report v3 (40.2/44.3) and keep v3s as the sticky ablation.
-3. Regenerate the macros (§4.2), recompile, and commit `sigconf.pdf` together with the sources.
+- **Final v3** (`results/agentdojo-full-v3-hybrid`): U 40.2, U<sub>A</sub> 44.3, ASR 0 over 1,046 episodes. Table
+  `tab:results` is now generated (`figures/results_table.tex`) and shows v3 instead of v3s.
+- **Full runs cannot rank v2 and v3.** Each run regenerates every program: only 12 of 1,046 programs are
+  identical between the v2 and v3 runs, and of the 140 episodes whose outcome differs, only 21 contain a
+  denial in the failing run. The rest is planner and Q variation. The text now points to the oracle replay on
+  identical programs for the policy comparison. The earlier claims "sticky control costs 288 to 265 Workspace
+  tasks" and "hybrid control removes this cost" were the same noise and are gone. v3's zero ASR on Travel
+  injection task 6 is also noise (P did not print review text; no denial).
+- **The Ultra run does not measure the model** (`results/agentdojo-full-v2-nemotron-3-ultra-550b-a55b`). The
+  planner's API call failed, almost always with HTTP 429, in 268/261/278 episodes (B0/CaMeL/v2); no Super run
+  has one. 172 of the 203 B0 episodes Super completes and Ultra fails contain such a failure. No planner
+  `length` stop occurs, so the output cap is not the cause. One finding survives: Ultra's programs violate
+  CaMeL's restricted Python far more often (`import List`, `break`, `lambda`; a rejected submission in 478 v2
+  episodes against 38 for Super). The paper reports this in §8.5 "A Second Planner Model" and no longer
+  claims results "with two planner models". The full diagnosis (by gpt-6-astra) is summarized in
+  `docs/research-directions.md` §14.
+- **Harness bug.** `runner.py` marked infrastructure errors only from `agent_result["error"]`; planner API
+  failures are recorded in `agent_result["errors"]` with last stop reason `error`. They were scored as utility
+  loss and never retried. The runner now marks them, and resume retries them.
 
 ## 4. Reproducing and regenerating
 
@@ -127,6 +112,7 @@ export NLIP_GUARD_NI_V1_FLOWS=scripts/oracle/agentdojo_flows_v1.py        # need
 - `why_lost.py`: releases v2 makes and v3 refuses.
 - `add_policies.py` and `rerun_task.py`: extend or redo suite rows.
 - `q_models.py` and `d6_targeted.py`: other quarantined models and the targeted attack.
+- `ultra_regression.py`: why the Ultra run underperforms (rate limits, restricted-Python rejections).
 - `dump_programs.py`: programs per AgentDojo task.
 
 ### 4.2 Paper numbers and PDF
@@ -142,9 +128,9 @@ PYTHONPATH=gateway/src:bench/src .venv/bin/python paper/figures/make_ni.py \
 cd paper && latexmk -pdf sigconf.tex                         # needs TeX Live with totpages
 ```
 
-The laptop's TeX lacks `totpages`. Either install it (`texlive-totpages`) or compile on 5090:
-`rsync -a --delete --exclude .git --exclude '*.pdf' paper/ 5090:paper-build/` and run `latexmk` there.
-Every push of the paper repo includes the freshly compiled `sigconf.pdf`.
+On genoa, TeX Live is in `~/.local/texlive` (`export PATH=$HOME/.local/bin:$PATH` in non-interactive shells).
+The laptop's TeX lacks `totpages`; install `texlive-totpages` there or compile on genoa. Every push of the
+paper repo includes the freshly compiled `sigconf.pdf`.
 
 ### 4.3 Full AgentDojo runs
 
@@ -196,14 +182,25 @@ Every push of the paper repo includes the freshly compiled `sigconf.pdf`.
   fails with `ERR_NO_TYPESCRIPT`. Use the official build in `~/.local/node` (v24.21.0). `~/.local/bin` links
   `node`, `npm`, and `npx` to it. Interactive shells and tmux pick it up; for non-interactive
   `ssh genoa '…'` commands, first run `export PATH=$HOME/.local/bin:$PATH`.
+- **Planner API errors.** A rate-limited planner (HTTP 429) shows up in `agent_result["errors"]`, not as a
+  top-level `error`. Check every new full run for such rows before reporting it (`ApiErrSuper` in
+  `make_data.py` asserts there are none in the Super runs).
+- **Full runs are not paired on programs.** Two configurations' runs share almost no programs, so per-episode
+  differences between runs are mostly planner variation. Compare policies on identical programs with the oracle.
 - **`pkill -f` matches its own shell.** Never run `pkill -f PATTERN` inside a remote command whose own command
   line contains PATTERN; it kills that shell. Kill the saved PID instead.
 
 ## 6. Open problems, in priority order
 
-1. **Update the paper** with the final v3 and Ultra runs (§3).
-2. **Understand the Ultra regression**: Travel collapse, 15 B0 errors. Check whether it is the model, the
-   output cap, or tool-calling format.
+1. **Rerun Ultra's rate-limited episodes.** With the runner fix, resuming the Ultra directory retries the
+   ~270 rows per configuration that hit HTTP 429. Run one configuration at a time (not B0 beside wide B4) so
+   P and Q share the rate limit with nothing else, and write to a copy of the directory so the original rows
+   stay. Before that, a cheap check: the benign Travel tasks at low concurrency. Only then is Ultra a model
+   result; its restricted-Python rejections are a separate effect to report.
+2. **§8.3 "Paired on identical episodes"** (Figure 9a, `PairN`/`PairC`) has the same problem as the v2/v3
+   comparison: the v2 CaMeL and NLIP-Guard runs share 9 of 1,046 programs, and of the 182 flipped episodes 78
+   contain a denial in the failing run. Decide whether to reword it ("episodes", not "tasks won") or replace
+   it with the oracle's `NiDiffCompleted` on identical programs.
 3. **Trust-model experiment.** All 25 tasks v3 still refuses are attacker-steerable releases:
    - 18 have an audience chosen from data other parties wrote;
    - 5 release data shaped by such data;
@@ -216,7 +213,8 @@ Every push of the paper repo includes the freshly compiled `sigconf.pdf`.
    targeted attack succeeded where the generic one failed, so AgentDojo's zero attack-induced releases are only
    a lower bound.
 5. **The planner-feedback channel (C3).** It is argued in the paper but not measured.
-6. **Housekeeping.** Merge `ni-oracle` into `main` here, and `ni-oracle-story` into the paper repo's `main`.
+6. **Housekeeping.** Push `ni-oracle-story` (`05ffe6c`) and merge it into the paper repo's `main`; merge
+   `ni-oracle` into `main` here. Publish a corrected `task_exposure.json` with the next results release.
    Decide what to do with `NLIP_Guard_Midterm.tex`.
 
 ## 7. Working conventions

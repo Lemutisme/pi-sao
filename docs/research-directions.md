@@ -472,3 +472,48 @@ Results:
   needs user confirmation; a looser flow rule cannot recover them.
 
 The final v3 full run (`robust_release_hybrid`, Nemotron 3.5 Super) and the Ultra run are in progress on 5090.
+
+## 14. Full-run results and the Ultra diagnosis (2026-11-06)
+
+Both runs finished; paper commit `05ffe6c` reports them. All numbers below come from
+`paper/figures/make_data.py`, `paper/figures/make_ni.py`, or `scripts/oracle/ultra_regression.py`.
+
+**Final v3 on the full suite.** U 40.2, U<sub>A</sub> 44.3, ASR 0 (v2: 41.2/45.2; v3s: 43.3/42.1). The full runs
+cannot rank these policies. Each run regenerates every program: v2 and v3 share 12 of 1,046 programs, and of
+the 140 episodes whose outcome differs, only 21 contain a denial in the failing run. The other 119 differ
+through the program P wrote or Q's answers. The same holds for v3s, whose Workspace drop (288 to 265 episodes)
+we had attributed to sticky control: of its 54 Workspace losses against v2, 12 contain a denial. v3's zero
+ASR on Travel injection task 6 is also variation: P printed no review text, and no denial occurred. The
+v2 CaMeL-versus-NLIP-Guard comparison in the paper's §8.3 has the same weakness (9 shared programs; 78 of 182
+flips contain a denial). Policy comparisons belong on identical programs, which is what the oracle does:
+there, v3 releases to a third party in 174 programs against 129 for v3s and 145 for v2.
+
+**Nemotron 3 Ultra.** The run does not measure the model.
+
+- *Rate limiting.* The planner's API call failed in 268, 261, and 278 episodes (B0, CaMeL, v2), 267/261/276 of
+  them with HTTP 429 and the rest with a service-overload error. No Super run has a single such episode. Of the
+  203 B0 episodes that Super completes and Ultra fails, 172 contain such a failure; for benign B0, 25 of 27,
+  and all 8 Travel regressions. Median benign B0 latency rose from 9 s to 111 s. The run's B0 and wide B4
+  pipelines ran concurrently against one endpoint, so its own concurrency and provider load cannot be told
+  apart.
+- *Not the output cap.* Ultra has no planner `length` stop (Super has two), and its largest episode output is
+  13,153 tokens against a 32,768-token cap per response.
+- *Not the tool format.* B4 calls only `submit_plan`; B0 calls only tools of its suite.
+- *Restricted Python.* At least one submission is rejected in 473 (CaMeL) and 478 (v2) Ultra episodes, against
+  41 and 38 for Super: importing `List` (167/170 episodes), `break` (163/162), and `lambda` (71/76). All 2,991
+  recorded Ultra programs are valid Python. Ultra still succeeds after a rejection in 100 and 123 episodes.
+- *Q transport.* `ReadTimeout` reports rise from 1/2 to 85/85 episodes. `qworker_client.py` waits 120 s. This
+  is latency under the shared limit, not evidence of worse extraction; explicit `QWorkerError` counts fall
+  (67/62 to 43/37), but fewer Ultra episodes reach Q.
+- *Denials do not explain it.* Denial events fall from 380/332 to 163/142, because earlier failures censor
+  later checks.
+- On B0 keys where neither model had an API error or timeout, Ultra completes 61 of 66 benign tasks against
+  Super's 57. This is a selected subset, not a corrected estimate, but it argues against "Ultra is weaker".
+
+**Harness bug.** `runner.py` set `row["error"]` only from `agent_result["error"]`; the Pi runner records
+planner API failures in `agent_result["errors"]` with last stop reason `error`. Resume therefore treated them
+as finished. The runner now marks them as infrastructure errors and resume retries them.
+
+**Next.** Rerun the rate-limited Ultra episodes one configuration at a time into a copy of the directory,
+starting with the benign Travel tasks. To separate planner from Q, hold Q at Super on a small subset. Report the
+restricted-Python rejections as a separate, planner-dependent cost of CaMeL's interpreter.

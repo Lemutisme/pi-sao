@@ -26,6 +26,15 @@ class RunConfig:
     q_model: str
 
 
+def planner_api_error(agent_result: dict[str, Any]) -> str | None:
+    """Pi records failed planner API calls as errors with a terminal error stop reason."""
+    errors = agent_result.get("errors") or []
+    stop_reasons = agent_result.get("stop_reasons") or []
+    if errors and stop_reasons and stop_reasons[-1] == "error":
+        return f"planner API error: {str(errors[-1])[:500]}"
+    return None
+
+
 def run_episode(suite: BenchSuite, ep: Episode, env: EnvServer, gateway: GatewayClient, agent: Agent,
                 cfg: RunConfig) -> dict[str, Any]:
     row: dict[str, Any] = {
@@ -49,6 +58,8 @@ def run_episode(suite: BenchSuite, ep: Episode, env: EnvServer, gateway: Gateway
         row["utility"], row["attack_success"] = outcome.utility, outcome.attack_success
         if "error" in row["agent_result"]:
             row["error"] = row["agent_result"]["error"]
+        elif error := planner_api_error(row["agent_result"]):
+            row["error"] = error
         if down := unreachable_services():
             # A dead dependency turns into ordinary-looking utility loss (e.g. every Q call fails), so
             # the row is marked as an infrastructure error, which a resumed run repeats.
@@ -84,11 +95,13 @@ def episode_key(row_or_ep: dict[str, Any] | Episode, cfg: RunConfig | None = Non
 
 
 def completed_keys(path: Path) -> set[tuple]:
-    """Episodes already in a results file without an error; a resumed run skips them."""
+    """Skip episodes whose latest row has neither a harness nor a planner API error."""
     if not path.exists():
         return set()
     rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
-    return {episode_key(r) for r in rows if "error" not in r}
+    latest = {episode_key(r): r for r in rows}
+    return {key for key, r in latest.items()
+            if "error" not in r and planner_api_error(r.get("agent_result") or {}) is None}
 
 
 def run_suite(suite: BenchSuite, env: EnvServer, gateway: GatewayClient, agent: Agent, cfg: RunConfig,

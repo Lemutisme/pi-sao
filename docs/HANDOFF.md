@@ -14,6 +14,7 @@ research log is `docs/research-directions.md` (sections 1–13); the design is i
 | Code | `github.com/Lemutisme/pi-sao` (private) | Branch `ni-oracle` holds all current work (this commit). `main` stops at the v2 design notes (`f2490a4`) and has not been merged. |
 | Paper | `github.com/Lemutisme/-CS598SAO-Project`, branch `ni-oracle-story` (`9695d0b`) | Draft *What Planner Isolation Leaves Open: Robust Release for By-Design Agent Defenses*, 15 pages, with the compiled `sigconf.pdf`. The code repository ignores `paper/`, so clone it into `pi-sao/paper/`. The main file is `sigconf.tex`. `NLIP_Guard_Midterm.tex` is the frozen midterm and no longer compiles against the current `contents/`. |
 | Raw results | Release `results-2026-11-05` on `Lemutisme/pi-sao`, asset `pi-sao-results-2026-11-05.tar.zst` (6.2 MB, sha256 `58464e0e…8f090c1`) | Unpacks to `results/` (ignored by git). Contents are listed in §1.1. |
+| Work server | `ssh genoa` (huan-genoa-server, 128 cores, 247 GB RAM), `~/Projects/pi-sao` | Ready since 2026-11-05: both repos cloned over SSH as Lemutisme, `results/` copied, `.venv` (Python 3.14.4) and npm dependencies installed, key in `~/.config/nlip-guard/env`. 90 tests pass, and an end-to-end smoke run (B0, v2, final v3) succeeds. |
 | Lab machine | `ssh 5090` (Lab408-Ryzen-5090, 245 GB RAM, Python 3.14, Node 24) | Idle; no runs in progress. `~/pi-sao` is a code copy, not a git checkout. `~/pi-sao-ni/` holds oracle code and outputs, the quarantined-model cache, and `tree/`, a mirror used to run full suites with new code. The NVIDIA key is in `~/.config/nlip-guard/env`. |
 
 ### 1.1 Contents of `results/`
@@ -189,7 +190,14 @@ Every push of the paper repo includes the freshly compiled `sigconf.pdf`.
   - element precision.
 - **Scripts must not wait on the Q worker.** Unattended scripts must `wait` only for their pipelines, not for
   the Q worker they start, or they never exit.
-- **Laptop memory.** The laptop (7 GB) reaps long jobs; run full suites and large replays on 5090 in tmux.
+- **Laptop memory.** The laptop (7 GB) reaps long jobs; run full suites and large replays on genoa or 5090 in
+  tmux.
+- **Node on genoa.** `/usr/bin/node` (v22, a distribution build) lacks TypeScript support, so the Q worker
+  fails with `ERR_NO_TYPESCRIPT`. Use the official build in `~/.local/node` (v24.21.0). `~/.local/bin` links
+  `node`, `npm`, and `npx` to it. Interactive shells and tmux pick it up; for non-interactive
+  `ssh genoa '…'` commands, first run `export PATH=$HOME/.local/bin:$PATH`.
+- **`pkill -f` matches its own shell.** Never run `pkill -f PATTERN` inside a remote command whose own command
+  line contains PATTERN; it kills that shell. Kill the saved PID instead.
 
 ## 6. Open problems, in priority order
 

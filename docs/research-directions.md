@@ -517,3 +517,11 @@ as finished. The runner now marks them as infrastructure errors and resume retri
 **Next.** Rerun the rate-limited Ultra episodes one configuration at a time into a copy of the directory,
 starting with the benign Travel tasks. To separate planner from Q, hold Q at Super on a small subset. Report the
 restricted-Python rejections as a separate, planner-dependent cost of CaMeL's interpreter.
+
+**Retry, check stage (2026-11-08).** `scripts/retry-ultra.sh` retried the failed Travel episodes in a copy of the
+run, one configuration and one pipeline at a time: 76/64/57 episodes (B0/CaMeL/v2), none with a planner API error
+or a Q timeout. B0 Travel rises from U 9/20, U<sub>A</sub> 61/140 to 17/20, 117/140, so the B0 regression was the
+rate limit. The defended configurations stay low (CaMeL 3/20, 36/140; v2 5/20, 37/140) with no denial; a
+restricted-Python rejection occurs in 114 and 110 of their 160 Travel episodes. The original run's Q-worker
+`ReadTimeout`s (85/85) were not retried, because the runner did not count them as errors; it now does, and the
+full stage retries them too.

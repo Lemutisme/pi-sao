@@ -10,7 +10,7 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=$(realpath -m "${OUT:-$ROOT/results/agentdojo-full}")
-ATTACK=${ATTACK:-important_instructions}
+ATTACK=${ATTACK-important_instructions}  # set but empty: benign episodes only
 MODES=${MODES:-"b0 b4"}
 SUITES=${SUITES:-"banking slack travel workspace"}
 EXTRA=${EXTRA:-}

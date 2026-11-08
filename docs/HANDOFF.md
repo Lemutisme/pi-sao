@@ -1,10 +1,10 @@
-# Handoff: NLIP-Guard research state (2026-11-06)
+# Handoff: NLIP-Guard research state (2026-11-08)
 
 Author: Lemutisme
 
 This note lets the work continue on another machine. It records where the code, paper, and raw results live,
 how to set up and reproduce everything, which results are not yet in the paper, and what to do next. The full
-research log is `docs/research-directions.md` (sections 1–13); the design is in `docs/architecture.md` and
+research log is `docs/research-directions.md` (sections 1–14); the design is in `docs/architecture.md` and
 `docs/design-notes.md`.
 
 ## 1. Where everything is
@@ -12,7 +12,7 @@ research log is `docs/research-directions.md` (sections 1–13); the design is i
 | What | Location | State |
 |---|---|---|
 | Code | `github.com/Lemutisme/pi-sao` (private) | Branch `ni-oracle` holds all current work (this commit). `main` stops at the v2 design notes (`f2490a4`) and has not been merged. |
-| Paper | `github.com/Lemutisme/-CS598SAO-Project`, branch `ni-oracle-story` (`05ffe6c` on genoa, not yet pushed; `9695d0b` on GitHub) | Draft *What Planner Isolation Leaves Open: Robust Release for By-Design Agent Defenses*, 15 pages, with the compiled `sigconf.pdf`. The code repository ignores `paper/`, so clone it into `pi-sao/paper/`. The main file is `sigconf.tex`. `NLIP_Guard_Midterm.tex` is the frozen midterm and no longer compiles against the current `contents/`. |
+| Paper | `github.com/Lemutisme/-CS598SAO-Project`, branch `ni-oracle-story` (`4f1ffaa`, pushed) | Draft *What Planner Isolation Leaves Open: Robust Release for By-Design Agent Defenses*, 15 pages, with the compiled `sigconf.pdf`. The code repository ignores `paper/`, so clone it into `pi-sao/paper/`. The main file is `sigconf.tex`. `NLIP_Guard_Midterm.tex` is the frozen midterm and no longer compiles against the current `contents/`. |
 | Raw results | Release `results-2026-11-05` on `Lemutisme/pi-sao`, asset `pi-sao-results-2026-11-05.tar.zst` (6.2 MB, sha256 `58464e0e…8f090c1`) | Unpacks to `results/` (ignored by git). Contents are listed in §1.1. |
 | Work server | `ssh genoa` (huan-genoa-server, 128 cores, 247 GB RAM), `~/Projects/pi-sao` | Ready since 2026-11-05: both repos cloned over SSH as Lemutisme, `results/` copied, `.venv` (Python 3.14.4) and npm dependencies installed, key in `~/.config/nlip-guard/env`. 104 tests pass, and an end-to-end smoke run (B0, v2, final v3) succeeds. TeX Live 2026 (user install, `~/.local/texlive`, linked from `~/.local/bin`) compiles the paper. |
 | Lab machine | `ssh 5090` (Lab408-Ryzen-5090, 245 GB RAM, Python 3.14, Node 24) | Idle; no runs in progress. `~/pi-sao` is a code copy, not a git checkout. `~/pi-sao-ni/` holds oracle code and outputs, the quarantined-model cache, and `tree/`, a mirror used to run full suites with new code. The NVIDIA key is in `~/.config/nlip-guard/env`. |
@@ -23,9 +23,10 @@ research log is `docs/research-directions.md` (sections 1–13); the design is i
 |---|---|---|
 | `agentdojo-full-v0/`, `-v1/`, `-v2/` | Full AgentDojo runs, Nemotron 3.5 Super (B0, CaMeL's policies, NLIP-Guard v1/v2), including gateway databases | `paper/figures/make_data.py` |
 | `agentdojo-full-v3-robust/` | Robust release with sticky control ("v3s") | `make_ni.py --robust-run` |
-| `agentdojo-full-v3-hybrid/` | **Final v3** (robust release, element precision, hybrid control), 1,046 episodes, 0 errors | `make_ni.py --final-run` (not yet in the paper, §3) |
+| `agentdojo-full-v3-hybrid/` | **Final v3** (robust release, element precision, hybrid control), 1,046 episodes, 0 errors | `make_data.py`, `make_ni.py --final-run` |
 | `agentdojo-full-v3-elements/`, `-v3-sticky/` | Partial runs (166 and 205 episodes), superseded | none |
-| `agentdojo-full-v2-nemotron-3-ultra-550b-a55b/` | Second planner model: B0, CaMeL's policies, v2; complete | not yet in the paper (§3) |
+| `agentdojo-full-v2-nemotron-3-ultra-550b-a55b/` | Second planner model: B0, CaMeL's policies, v2; complete, but about 270 episodes per configuration hit HTTP 429 | `make_data.py` (§8.5, reported as rate-limited) |
+| `agentdojo-full-v2-nemotron-3-ultra-550b-a55b-retry/` | Copy of the Ultra run with the failed episodes retried and appended (`scripts/retry-ultra.sh`); the original rows are kept, and the latest row per episode counts | not yet in the paper (§6, item 1) |
 | `ni/` | Oracle outputs and inputs (below) and `qcache/`, the quarantined-model cache (about 6,500 answers). With the cache, replays run without API calls. | `make_ni.py`, oracle scripts |
 
 Files in `results/ni/` that the paper uses:
@@ -64,7 +65,7 @@ do not.
 
 ## 3. Results added to the paper (2026-11-06)
 
-Paper commit `05ffe6c` (branch `ni-oracle-story`) brings the draft up to date. Every number below is a macro
+Paper commits `05ffe6c` and `4f1ffaa` (branch `ni-oracle-story`) bring the draft up to date. Every number below is a macro
 from `make_data.py` or `make_ni.py`.
 
 - **Final v3** (`results/agentdojo-full-v3-hybrid`): U 40.2, U<sub>A</sub> 44.3, ASR 0 over 1,046 episodes. Table
@@ -86,6 +87,12 @@ from `make_data.py` or `make_ni.py`.
 - **Harness bug.** `runner.py` marked infrastructure errors only from `agent_result["error"]`; planner API
   failures are recorded in `agent_result["errors"]` with last stop reason `error`. They were scored as utility
   loss and never retried. The runner now marks them, and resume retries them.
+- **§8.3 no longer claims a pairing it does not have** (`4f1ffaa`). The v2 runs under CaMeL's policies and
+  under NLIP-Guard share 9 of 1,046 programs, and of the 182 episodes only one run completes, 78 contain a
+  denial in the failing run. Figure 9a now counts "episodes only one run completes", the text names planner
+  variation as the main cause, and the policy difference comes from the oracle on identical programs: CaMeL's
+  policies deny and v2 completes in 120 replays, the reverse in 31 (`NiDiffCompleted`, `NiDiffCompletedRev`).
+  Table 1's C2 row cites the same pair.
 
 ## 4. Reproducing and regenerating
 
@@ -145,6 +152,11 @@ paper repo includes the freshly compiled `sigconf.pdf`.
   - `robust_release`: v3s;
   - `robust_release_elements`;
   - `robust_release_hybrid`: final v3.
+- **Benign only.** `ATTACK=` (set but empty) runs the benign episodes only; unset means
+  `important_instructions`.
+- **Retrying failures.** `scripts/retry-ultra.sh` retries the Ultra run's failed episodes in a copy of its
+  directory, one configuration at a time (`STAGE=check`: benign Travel; `STAGE=full`: everything, up to
+  `PASSES` passes).
 - **Lab scripts.** `scripts/lab-5090/` contains the unattended scripts used on 5090. They assume `~/pi-sao`
   (code), `~/pi-sao-ni/tree` (a mirror of this repository's layout), and `PYTHONPATH` overrides.
 - **Running in parallel.** Each concurrent run needs its own Q-worker port (`NLIP_GUARD_QWORKER_PORT`, with the
@@ -192,29 +204,38 @@ paper repo includes the freshly compiled `sigconf.pdf`.
 
 ## 6. Open problems, in priority order
 
-1. **Rerun Ultra's rate-limited episodes.** With the runner fix, resuming the Ultra directory retries the
-   ~270 rows per configuration that hit HTTP 429. Run one configuration at a time (not B0 beside wide B4) so
-   P and Q share the rate limit with nothing else, and write to a copy of the directory so the original rows
-   stay. Before that, a cheap check: the benign Travel tasks at low concurrency. Only then is Ultra a model
-   result; its restricted-Python rejections are a separate effect to report.
-2. **§8.3 "Paired on identical episodes"** (Figure 9a, `PairN`/`PairC`) has the same problem as the v2/v3
-   comparison: the v2 CaMeL and NLIP-Guard runs share 9 of 1,046 programs, and of the 182 flipped episodes 78
-   contain a denial in the failing run. Decide whether to reword it ("episodes", not "tasks won") or replace
-   it with the oracle's `NiDiffCompleted` on identical programs.
-3. **Trust-model experiment.** All 25 tasks v3 still refuses are attacker-steerable releases:
+1. **Finish the Ultra retry and decide what §8.5 reports.** `scripts/retry-ultra.sh` retries the failed
+   episodes in `…-ultra-550b-a55b-retry/`, one configuration at a time. The check stage (Travel, one pipeline
+   per configuration, 2026-11-08) retried 76/64/57 episodes (B0/CaMeL/v2) with no planner API error and no Q
+   timeout. Travel then reads B0 U 17/20, U<sub>A</sub> 117/140; CaMeL 3/20, 36/140; v2 5/20, 37/140; no denial
+   anywhere, and a restricted-Python rejection in 114 (CaMeL) and 110 (v2) of the 160 Travel episodes. v2's
+   single Travel attack success (user task 11, injection task 6) is output-only: the program printed the
+   reviews, and `released` is empty.
+
+   The check also showed that the original run's 85/85 Q-worker `ReadTimeout`s (Super: 1/2) stayed in place:
+   the gateway gives up on a Q call after 120 s, the Q worker retries rate-limited calls with backoff for up to
+   6 attempts, and the runner did not count the result as an error. The runner now marks a `ReadTimeout`
+   status as an infrastructure error and resume retries it, so the B4 stages retry 289 (CaMeL) and 314 (v2)
+   episodes. Super's 1/2 such episodes stay as failures.
+
+   The full stage started 2026-11-08 05:32 in tmux `ultra-retry` (log `results/ultra-retry-full.out`). When
+   no episode fails, point `load_ultra` in `make_data.py` at the retry directory, check that `UltraApiErr*`
+   and the timeouts are zero, and rewrite §8.5 as a model result. Test before writing it whether the defended
+   configurations lose mainly to programs CaMeL's restricted Python rejects.
+2. **Trust-model experiment.** All 25 tasks v3 still refuses are attacker-steerable releases:
    - 18 have an audience chosen from data other parties wrote;
    - 5 release data shaped by such data;
    - 2 stop at CaMeL's integrity rules.
 
    Declare candidate service fields authoritative (Slack membership, event participants) and measure with the
    oracle what each declaration recovers and what it opens.
-4. **A release benchmark.** Tasks that require releases, attacks that request a release inside a legitimate
+3. **A release benchmark.** Tasks that require releases, attacks that request a release inside a legitimate
    action, and tasks that condition actions on private data. Also try optimized release attacks: on D6 the
    targeted attack succeeded where the generic one failed, so AgentDojo's zero attack-induced releases are only
    a lower bound.
-5. **The planner-feedback channel (C3).** It is argued in the paper but not measured.
-6. **Housekeeping.** Push `ni-oracle-story` (`05ffe6c`) and merge it into the paper repo's `main`; merge
-   `ni-oracle` into `main` here. Publish a corrected `task_exposure.json` with the next results release.
+4. **The planner-feedback channel (C3).** It is argued in the paper but not measured.
+5. **Housekeeping.** Merge `ni-oracle-story` into the paper repo's `main` and `ni-oracle` into `main` here
+   (both branches are pushed). Publish a corrected `task_exposure.json` with the next results release.
    Decide what to do with `NLIP_Guard_Midterm.tex`.
 
 ## 7. Working conventions

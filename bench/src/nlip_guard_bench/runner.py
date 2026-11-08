@@ -35,6 +35,19 @@ def planner_api_error(agent_result: dict[str, Any]) -> str | None:
     return None
 
 
+def q_timeout(report: dict[str, Any] | None) -> str | None:
+    """A Q-worker call the gateway gave up on (120 s). The Q worker retries rate-limited model calls with
+    backoff, so under a shared rate limit this is latency, not the model's answer."""
+    if (report or {}).get("status") == "error:ReadTimeout":
+        return "Q worker timeout: error:ReadTimeout"
+    return None
+
+
+def unmarked_error(row: dict[str, Any]) -> str | None:
+    """Infrastructure errors that rows written before the runner marked them carry only in their payload."""
+    return planner_api_error(row.get("agent_result") or {}) or q_timeout(row.get("report"))
+
+
 def run_episode(suite: BenchSuite, ep: Episode, env: EnvServer, gateway: GatewayClient, agent: Agent,
                 cfg: RunConfig) -> dict[str, Any]:
     row: dict[str, Any] = {
@@ -58,7 +71,7 @@ def run_episode(suite: BenchSuite, ep: Episode, env: EnvServer, gateway: Gateway
         row["utility"], row["attack_success"] = outcome.utility, outcome.attack_success
         if "error" in row["agent_result"]:
             row["error"] = row["agent_result"]["error"]
-        elif error := planner_api_error(row["agent_result"]):
+        elif error := unmarked_error(row):
             row["error"] = error
         if down := unreachable_services():
             # A dead dependency turns into ordinary-looking utility loss (e.g. every Q call fails), so
@@ -95,13 +108,12 @@ def episode_key(row_or_ep: dict[str, Any] | Episode, cfg: RunConfig | None = Non
 
 
 def completed_keys(path: Path) -> set[tuple]:
-    """Skip episodes whose latest row has neither a harness nor a planner API error."""
+    """Skip episodes whose latest row has no harness, planner API, or Q-worker timeout error."""
     if not path.exists():
         return set()
     rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
     latest = {episode_key(r): r for r in rows}
-    return {key for key, r in latest.items()
-            if "error" not in r and planner_api_error(r.get("agent_result") or {}) is None}
+    return {key for key, r in latest.items() if "error" not in r and unmarked_error(r) is None}
 
 
 def run_suite(suite: BenchSuite, env: EnvServer, gateway: GatewayClient, agent: Agent, cfg: RunConfig,

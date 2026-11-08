@@ -127,3 +127,26 @@ def test_summary_and_analyze_handle_planner_api_error_marker(run_result, tmp_pat
     assert "| harness_error | 1 |" in analysis
     assert "planner_error" not in analysis
     assert "| test | injection | 0% (0/1) |" in analysis
+
+
+@pytest.mark.parametrize("status,error", [
+    ("error:ReadTimeout", "Q worker timeout: error:ReadTimeout"),
+    ("error:QWorkerError", None),
+    ("completed", None),
+])
+def test_q_worker_timeout_is_an_infrastructure_error_and_historical_row_is_retried(monkeypatch, tmp_path,
+                                                                                    status, error):
+    monkeypatch.setattr(runner, "unreachable_services", Mock(return_value=[]))
+    ep = Episode("test", "task", "injection", "attack", "request", "profile")
+    suite = SimpleNamespace(world=Mock(return_value=object()), score=Mock(return_value=Outcome(False, False)))
+    gateway = SimpleNamespace(authorize=Mock(return_value=SimpleNamespace(task_id="task-id")),
+                              report=Mock(return_value={"status": status, "printed": []}))
+    agent = SimpleNamespace(name="pi:test/model", run=Mock(return_value={}))
+    row = runner.run_episode(suite, ep, SimpleNamespace(world=None), gateway, agent,
+                             runner.RunConfig("b4", "none", "fake"))
+    assert row.get("error") == error
+
+    # Rows written before this marker existed carry the timeout only in the report.
+    path = tmp_path / "results.jsonl"
+    path.write_text(json.dumps({k: v for k, v in row.items() if k != "error"}) + "\n")
+    assert runner.completed_keys(path) == (set() if error else {runner.episode_key(row)})

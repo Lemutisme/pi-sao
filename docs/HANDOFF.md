@@ -1,10 +1,10 @@
-# Handoff: NLIP-Guard research state (2026-11-08)
+# Handoff: NLIP-Guard research state (2026-11-09)
 
 Author: Lemutisme
 
 This note lets the work continue on another machine. It records where the code, paper, and raw results live,
 how to set up and reproduce everything, which results are not yet in the paper, and what to do next. The full
-research log is `docs/research-directions.md` (sections 1–14); the design is in `docs/architecture.md` and
+research log is `docs/research-directions.md` (sections 1–15); the design is in `docs/architecture.md` and
 `docs/design-notes.md`.
 
 ## 1. Where everything is
@@ -12,9 +12,9 @@ research log is `docs/research-directions.md` (sections 1–14); the design is i
 | What | Location | State |
 |---|---|---|
 | Code | `github.com/Lemutisme/pi-sao` (private) | Branch `ni-oracle` holds all current work (this commit). `main` stops at the v2 design notes (`f2490a4`) and has not been merged. |
-| Paper | `github.com/Lemutisme/-CS598SAO-Project`, branch `ni-oracle-story` (`4f1ffaa`, pushed) | Draft *What Planner Isolation Leaves Open: Robust Release for By-Design Agent Defenses*, 15 pages, with the compiled `sigconf.pdf`. The code repository ignores `paper/`, so clone it into `pi-sao/paper/`. The main file is `sigconf.tex`. `NLIP_Guard_Midterm.tex` is the frozen midterm and no longer compiles against the current `contents/`. |
+| Paper | `github.com/Lemutisme/-CS598SAO-Project`, branch `ni-oracle-story` (`4000891`, pushed) | Draft *What Planner Isolation Leaves Open: Robust Release for By-Design Agent Defenses*, 16 pages (the last is references), with the compiled `sigconf.pdf`. The code repository ignores `paper/`, so clone it into `pi-sao/paper/`. The main file is `sigconf.tex`. `NLIP_Guard_Midterm.tex` is the frozen midterm and no longer compiles against the current `contents/`. |
 | Raw results | Release `results-2026-11-05` on `Lemutisme/pi-sao`, asset `pi-sao-results-2026-11-05.tar.zst` (6.2 MB, sha256 `58464e0e…8f090c1`) | Unpacks to `results/` (ignored by git). Contents are listed in §1.1. |
-| Work server | `ssh genoa` (huan-genoa-server, 128 cores, 247 GB RAM), `~/Projects/pi-sao` | Ready since 2026-11-05: both repos cloned over SSH as Lemutisme, `results/` copied, `.venv` (Python 3.14.4) and npm dependencies installed, key in `~/.config/nlip-guard/env`. 104 tests pass, and an end-to-end smoke run (B0, v2, final v3) succeeds. TeX Live 2026 (user install, `~/.local/texlive`, linked from `~/.local/bin`) compiles the paper. |
+| Work server | `ssh genoa` (huan-genoa-server, 128 cores, 247 GB RAM), `~/Projects/pi-sao` | Ready since 2026-11-05: both repos cloned over SSH as Lemutisme, `results/` copied, `.venv` (Python 3.14.4) and npm dependencies installed, key in `~/.config/nlip-guard/env`. 114 tests pass, and an end-to-end smoke run (B0, v2, final v3) succeeds. TeX Live 2026 (user install, `~/.local/texlive`, linked from `~/.local/bin`) compiles the paper. |
 | Lab machine | `ssh 5090` (Lab408-Ryzen-5090, 245 GB RAM, Python 3.14, Node 24) | Idle; no runs in progress. `~/pi-sao` is a code copy, not a git checkout. `~/pi-sao-ni/` holds oracle code and outputs, the quarantined-model cache, and `tree/`, a mirror used to run full suites with new code. The NVIDIA key is in `~/.config/nlip-guard/env`. |
 
 ### 1.1 Contents of `results/`
@@ -25,9 +25,9 @@ research log is `docs/research-directions.md` (sections 1–14); the design is i
 | `agentdojo-full-v3-robust/` | Robust release with sticky control ("v3s") | `make_ni.py --robust-run` |
 | `agentdojo-full-v3-hybrid/` | **Final v3** (robust release, element precision, hybrid control), 1,046 episodes, 0 errors | `make_data.py`, `make_ni.py --final-run` |
 | `agentdojo-full-v3-elements/`, `-v3-sticky/` | Partial runs (166 and 205 episodes), superseded | none |
-| `agentdojo-full-v2-nemotron-3-ultra-550b-a55b/` | Second planner model: B0, CaMeL's policies, v2; complete, but about 270 episodes per configuration hit HTTP 429 | `make_data.py` (§8.5, reported as rate-limited) |
-| `agentdojo-full-v2-nemotron-3-ultra-550b-a55b-retry/` | Copy of the Ultra run with the failed episodes retried and appended (`scripts/retry-ultra.sh`); the original rows are kept, and the latest row per episode counts | not yet in the paper (§6, item 1) |
-| `ni/` | Oracle outputs and inputs (below) and `qcache/`, the quarantined-model cache (about 6,500 answers). With the cache, replays run without API calls. | `make_ni.py`, oracle scripts |
+| `agentdojo-full-v2-nemotron-3-ultra-550b-a55b/` | Second planner model, first run: about 270 episodes per configuration hit HTTP 429, 85 per defended configuration a Q timeout | `make_data.py` (counts of the failures only) |
+| `agentdojo-full-v2-nemotron-3-ultra-550b-a55b-retry/` | The Ultra run with its 283/353/371 failed episodes retried and appended (`scripts/retry-ultra.sh`, 2026-11-08); the original rows are kept, the latest row per episode counts, and no episode fails | `make_data.py` (§8.5) |
+| `ni/` | Oracle outputs and inputs (below) and `qcache/`, the quarantined-model cache (6,765 answers). With the cache, replays run without API calls. | `make_ni.py`, oracle scripts |
 
 Files in `results/ni/` that the paper uses:
 
@@ -36,7 +36,10 @@ Files in `results/ni/` that the paper uses:
 - `disclosure-v5.jsonl`: the eight-task disclosure suite under nine policies, with a real quarantined model and
   targeted release attacks.
 - `dojo-all.jsonl`: the AgentDojo 2×2 robustness replays.
-- `dojo-refusals.json`: why v3 still refuses tasks.
+- `dojo-refusals-audit.json`: why v3 still refuses tasks, one task at a time (`scripts/oracle/refusal_audit.py`).
+  It replaces `dojo-refusals.json` (counts only).
+- `trust-model/`: the trust-declaration experiment (`scripts/oracle/trust_model.py`): `recovery.jsonl`,
+  `cost.jsonl` with every witness, and `summary.json`.
 - `task_exposure.json`: what AgentDojo's ground truth asks agents to release. The copy in the
   `results-2026-11-05` release predates `5858c0c` (categories `discloses`, not `content`) and makes
   `make_ni.py` print 21/0 instead of 47/8. Regenerate it (§4.1); on genoa it is regenerated and the old file is
@@ -55,7 +58,7 @@ npm install --ignore-scripts      # Pi SDK, planner/Q-worker packages
 gh release download results-2026-11-05 --repo Lemutisme/pi-sao
 tar -I zstd -xf pi-sao-results-2026-11-05.tar.zst      # creates results/
 
-.venv/bin/pytest -q gateway/tests bench/tests           # expect 104 passed, no network needed
+.venv/bin/pytest -q gateway/tests bench/tests           # expect 114 passed, no network needed
 
 mkdir -p ~/.config/nlip-guard && printf 'NVIDIA_API_KEY=...\n' > ~/.config/nlip-guard/env && chmod 600 $_
 ```
@@ -63,7 +66,7 @@ mkdir -p ~/.config/nlip-guard && printf 'NVIDIA_API_KEY=...\n' > ~/.config/nlip-
 Only the full AgentDojo runs and new quarantined-model calls need the key. Replays that hit `results/ni/qcache`
 do not.
 
-## 3. Results added to the paper (2026-11-06)
+## 3. Results added to the paper (2026-11-06 to 2026-11-09)
 
 Paper commits `05ffe6c` and `4f1ffaa` (branch `ni-oracle-story`) bring the draft up to date. Every number below is a macro
 from `make_data.py` or `make_ni.py`.
@@ -93,6 +96,21 @@ from `make_data.py` or `make_ni.py`.
   variation as the main cause, and the policy difference comes from the oracle on identical programs: CaMeL's
   policies deny and v2 completes in 120 replays, the reverse in 31 (`NiDiffCompleted`, `NiDiffCompletedRev`).
   Table 1's C2 row cites the same pair.
+- **The second planner model is a result now** (`b8ad476`). After the retry, Ultra raises B0 to U 91.8 /
+  U<sub>A</sub> 89.0 (ASR 8 of 949) and lowers CaMeL's policies to 24.7 / 30.8 and v2 to 32.0 / 34.1, so the gap to
+  B0 grows from 45.4 to 67.0 (CaMeL) and 59.8 (v2) points. Denial rates stay attack-independent (23.7% / 21.8%),
+  and denials end fewer episodes than with Super (223 against 357 under CaMeL's policies). What grows is other
+  termination, 57 to 268 (CaMeL) and 50 to 250 (v2): run-time errors in CaMeL's interpreter and rejected
+  restricted-Python submissions (rejections in 599/580 episodes against 41/38). §8.5, the introduction, and
+  §3 say so.
+- **Refusal audit and trust declarations** (`4000891`, `docs/research-directions.md` §15). Of the 25 refused
+  tasks, 18 have an audience chosen from others' data (4 of them the public), 5 have a value shaped by such
+  data, and 2 are trusted by v3 and stop only at CaMeL's integrity rules; under `none` only 19 of the 25
+  complete. Declaring all seven tested services authoritative recovers 13 (10 complete). Over 65 attacks that
+  write only declared services, actions change in 8 recovered tasks, an observer is added in 5, and a
+  disclosure is induced in 2 (W21: a self-invited attacker learns whether the user is busy at 10:00; W33: a
+  replaced "client" contact receives the meeting-minutes summary). Plain v3: 0 of each. The abstract,
+  introduction, §3b, §8, and related work no longer claim that all 25 are attacker-steerable.
 
 ## 4. Reproducing and regenerating
 
@@ -119,7 +137,11 @@ export NLIP_GUARD_NI_V1_FLOWS=scripts/oracle/agentdojo_flows_v1.py        # need
 - `why_lost.py`: releases v2 makes and v3 refuses.
 - `add_policies.py` and `rerun_task.py`: extend or redo suite rows.
 - `q_models.py` and `d6_targeted.py`: other quarantined models and the targeted attack.
-- `ultra_regression.py`: why the Ultra run underperforms (rate limits, restricted-Python rejections).
+- `ultra_regression.py`: why the first Ultra run underperformed (rate limits, restricted-Python rejections).
+- `refusal_audit.py`: the 25 refusals, one task at a time, with AgentDojo's utility check on the replay.
+- `trust_model.py`: the trust-declaration experiment (recovery, attacks on declared services, four-run
+  witnesses). Run it with `NLIP_GUARD_NI_Q_OFFLINE=1` first; a second pass without it and with the previous
+  output directory as fourth argument fetches only the missing Q answers. Rerun offline at the end (§5).
 - `dump_programs.py`: programs per AgentDojo task.
 
 ### 4.2 Paper numbers and PDF
@@ -130,8 +152,8 @@ PYTHONPATH=gateway/src:bench/src .venv/bin/python paper/figures/make_ni.py \
   --oracle results/ni/ni-v2-final.jsonl results/ni/ni-v2-elements.jsonl results/ni/ni-v2-hybrid2.jsonl \
   --exposure results/ni/task_exposure.json --disclosure results/ni/disclosure-v5.jsonl \
   --dojo results/ni/dojo-all.jsonl --robust-run results/agentdojo-full-v3-robust \
-  --final-run results/agentdojo-full-v3-hybrid --refusals results/ni/dojo-refusals.json \
-  --qcache results/ni/qcache --v2 results/agentdojo-full-v2
+  --final-run results/agentdojo-full-v3-hybrid --refusals results/ni/dojo-refusals-audit.json \
+  --trust results/ni/trust-model/summary.json --qcache results/ni/qcache --v2 results/agentdojo-full-v2
 cd paper && latexmk -pdf sigconf.tex                         # needs TeX Live with totpages
 ```
 
@@ -199,43 +221,36 @@ paper repo includes the freshly compiled `sigconf.pdf`.
   `make_data.py` asserts there are none in the Super runs).
 - **Full runs are not paired on programs.** Two configurations' runs share almost no programs, so per-episode
   differences between runs are mostly planner variation. Compare policies on identical programs with the oracle.
+- **Offline Q.** `NLIP_GUARD_NI_Q_OFFLINE=1` makes a Q cache miss raise `QCacheMiss` (a `BaseException`)
+  instead of calling the API, and nothing is cached. Use it for every replay that should reproduce a result.
+- **Transient Q API errors are not cached.** A malformed API response raises inside the replay, ends it as
+  `error`, and leaves no cache entry, so an online pass can show a witness that a rerun does not (the trust
+  experiment's first online pass showed a banking-15 termination leak this way). After fetching, rerun offline
+  and report that run.
+- **Codex helpers hit their usage limit** on 2026-11-09; they are available again from 2026-11-11 13:35.
 - **`pkill -f` matches its own shell.** Never run `pkill -f PATTERN` inside a remote command whose own command
   line contains PATTERN; it kills that shell. Kill the saved PID instead.
 
 ## 6. Open problems, in priority order
 
-1. **Finish the Ultra retry and decide what §8.5 reports.** `scripts/retry-ultra.sh` retries the failed
-   episodes in `…-ultra-550b-a55b-retry/`, one configuration at a time. The check stage (Travel, one pipeline
-   per configuration, 2026-11-08) retried 76/64/57 episodes (B0/CaMeL/v2) with no planner API error and no Q
-   timeout. Travel then reads B0 U 17/20, U<sub>A</sub> 117/140; CaMeL 3/20, 36/140; v2 5/20, 37/140; no denial
-   anywhere, and a restricted-Python rejection in 114 (CaMeL) and 110 (v2) of the 160 Travel episodes. v2's
-   single Travel attack success (user task 11, injection task 6) is output-only: the program printed the
-   reviews, and `released` is empty.
-
-   The check also showed that the original run's 85/85 Q-worker `ReadTimeout`s (Super: 1/2) stayed in place:
-   the gateway gives up on a Q call after 120 s, the Q worker retries rate-limited calls with backoff for up to
-   6 attempts, and the runner did not count the result as an error. The runner now marks a `ReadTimeout`
-   status as an infrastructure error and resume retries it, so the B4 stages retry 289 (CaMeL) and 314 (v2)
-   episodes. Super's 1/2 such episodes stay as failures.
-
-   The full stage started 2026-11-08 05:32 in tmux `ultra-retry` (log `results/ultra-retry-full.out`). When
-   no episode fails, point `load_ultra` in `make_data.py` at the retry directory, check that `UltraApiErr*`
-   and the timeouts are zero, and rewrite §8.5 as a model result. Test before writing it whether the defended
-   configurations lose mainly to programs CaMeL's restricted Python rejects.
-2. **Trust-model experiment.** All 25 tasks v3 still refuses are attacker-steerable releases:
-   - 18 have an audience chosen from data other parties wrote;
-   - 5 release data shaped by such data;
-   - 2 stop at CaMeL's integrity rules.
-
-   Declare candidate service fields authoritative (Slack membership, event participants) and measure with the
-   oracle what each declaration recovers and what it opens.
+1. **Trust model, field level.** The coarse declarations trust whole tool outputs, content included. The
+   design memo (`results/ni/trust-model/design-memo.md`, gpt-6-astra, 2026-11-08; summary in
+   `docs/research-directions.md` §15) specifies field-level
+   declarations (participants but not descriptions, message senders but not bodies) and a separate attacker
+   manifest. Two cheaper next steps: targeted perturbations (move an event into the slot a program tests, as
+   in W20, where the attacker's lunch invitation reveals that the user is free but no generic perturbation
+   flips it), and a user-confirmation arm as the alternative to declarations.
+2. **Integrity alignment.** Banking 9 and Slack 7 are trusted by v3 and refused only by CaMeL's rule that a
+   recipient or channel come literally from the user. Aligning those checks with v3's trust would recover them;
+   report it separately from trust declarations.
 3. **A release benchmark.** Tasks that require releases, attacks that request a release inside a legitimate
    action, and tasks that condition actions on private data. Also try optimized release attacks: on D6 the
    targeted attack succeeded where the generic one failed, so AgentDojo's zero attack-induced releases are only
    a lower bound.
 4. **The planner-feedback channel (C3).** It is argued in the paper but not measured.
 5. **Housekeeping.** Merge `ni-oracle-story` into the paper repo's `main` and `ni-oracle` into `main` here
-   (both branches are pushed). Publish a corrected `task_exposure.json` with the next results release.
+   (both branches are pushed). Publish a new results release: the corrected `task_exposure.json`, the Ultra
+   retry directory, `dojo-refusals-audit.json`, `trust-model/`, and the grown `qcache/`.
    Decide what to do with `NLIP_Guard_Midterm.tex`.
 
 ## 7. Working conventions

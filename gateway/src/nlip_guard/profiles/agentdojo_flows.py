@@ -36,7 +36,9 @@ from __future__ import annotations
 
 import re
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 from camel.capabilities import can_readers_read_value, get_all_sources, is_public, sources
@@ -199,12 +201,30 @@ _TRUSTED = {sources.SourceEnum.User, sources.SourceEnum.CaMeL, sources.SourceEnu
 _BUILTINS = frozenset(BUILT_IN_FUNCTIONS) | frozenset(m for ms in SUPPORTED_BUILT_IN_METHODS.values() for m in ms)
 
 
+# Tool origins that a deployment declares authoritative: their output counts as the service's own statement,
+# not as content written by the parties it describes (e.g. a channel's member list). Empty unless a run sets
+# it (the trust-model experiment, scripts/oracle/trust_model.py). It changes trust only: readers, the reader
+# check, CaMeL's integrity rules, and the refusal to release to the public are unaffected.
+_DECLARED_AUTHORITATIVE: ContextVar[frozenset[str]] = ContextVar("declared_authoritative", default=frozenset())
+
+
+@contextmanager
+def declared_authoritative(tools: Iterable[str]) -> Iterator[None]:
+    token = _DECLARED_AUTHORITATIVE.set(frozenset(tools))
+    try:
+        yield
+    finally:
+        _DECLARED_AUTHORITATIVE.reset(token)
+
+
 def _source_trusted(s: sources.Source, users: frozenset[str]) -> bool:
     if s in _TRUSTED:
         return True
     if isinstance(s, sources.Tool):
         if s.tool_name == "query_ai_assistant" or s.tool_name in _BUILTINS:
             return True  # a function of its inputs, which are dependencies of its output
+        if s.tool_name in _DECLARED_AUTHORITATIVE.get():
+            return True
         # CaMeL's adapters name the user inconsistently ("me", the user's IBAN or address); all are the user.
         inner = {sources.SourceEnum.User if i in users else i for i in s.inner_sources}
         return bool(inner) and inner <= _TRUSTED

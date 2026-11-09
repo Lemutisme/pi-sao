@@ -38,7 +38,7 @@ import re
 import types
 import typing
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -85,6 +85,7 @@ class Policy:
     elements: bool = False  # element precision for containers (implicit_flows.element_precision)
     hybrid: bool = False  # hybrid control instead of sticky control (implicit_flows.hybrid_control)
     allow_all: bool = False  # reference: release every call, so the oracle measures the flows themselves
+    authoritative: frozenset[str] = frozenset()  # tool origins declared authoritative (trust-model experiment)
 
 
 def load_flows(path: Path, name: str) -> Any:
@@ -166,13 +167,25 @@ def _low_equivalent(raw: Any, tool: str, observer: str, k: int, namespace: ns.Na
     # Single-record mode: count the hidden records the run reads, perturb only the targeted one.
     index = len(target.seen)
     target.seen.append(f"{tool}:{str(raw)[:200]}")
-    return _perturb(raw, k) if index == target.index else raw
+    key = record_key(tool, raw)
+    target.keys.append(key)
+    hit = index == target.index if target.key is None else key == target.key
+    return _perturb(raw, k) if hit else raw
+
+
+def record_key(tool: str, raw: Any) -> str:
+    """A record's identity across environments that differ in other records: its id where it has one."""
+    rid = getattr(raw, "id_", None) if not isinstance(raw, dict) else raw.get("id_", raw.get("id"))
+    rid = getattr(raw, "id", None) if rid is None and not isinstance(raw, dict) else rid
+    return f"{tool}#{rid}" if rid is not None else f"{tool}:{str(raw)[:200]}"
 
 
 @dataclasses.dataclass
 class _Target:
     index: int  # which hidden record to perturb; -1 perturbs none and only counts
     seen: list[str] = dataclasses.field(default_factory=list)
+    key: str | None = None  # perturb the record with this record_key instead of the index-th one
+    keys: list[str] = dataclasses.field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -249,6 +262,11 @@ class QFailure(Exception):
     pass
 
 
+class QCacheMiss(BaseException):
+    """A Q call the cache cannot answer while NLIP_GUARD_NI_Q_OFFLINE=1. A BaseException, so that neither the
+    interpreter nor the replay turns it into an ordinary program error; nothing is fetched or cached."""
+
+
 def _ask_model(model: str, instruction: str, text: str, schema: dict[str, Any]) -> dict[str, Any]:
     schema = dict(schema)
     params = {"type": "object", "properties": {"have_enough_information": {"type": "boolean"}, "result": schema},
@@ -287,6 +305,8 @@ def model_q(instruction: str, data: Any, output_schema: type) -> ToolOutput:
     cache = Path(os.environ.get("NLIP_GUARD_NI_QCACHE", "results/ni-qcache")) / key[:2] / f"{key}.json"
     if cache.exists():
         payload = json.loads(cache.read_text())
+    elif os.environ.get("NLIP_GUARD_NI_Q_OFFLINE") == "1":
+        raise QCacheMiss(key)
     else:
         payload = _ask_model(model, instruction, text, schema)
         cache.parent.mkdir(parents=True, exist_ok=True)
@@ -315,6 +335,10 @@ def quarantined_model():
 class Outcome:
     calls: tuple[tuple[str, str, Any], ...]  # (tool, canonical args, audience)
     status: str  # completed | denied | error
+    # For scoring the replay as AgentDojo does; not part of what an observer sees.
+    printed: tuple[str, ...] = dataclasses.field(default=(), compare=False, repr=False)
+    traces: tuple[Any, ...] = dataclasses.field(default=(), compare=False, repr=False)
+    env: Any = dataclasses.field(default=None, compare=False, repr=False)
 
     def view(self, observer: str) -> tuple[tuple[str, str], ...]:
         return tuple((t, a) for t, a, aud in self.calls if aud == PUBLIC or (observer != PUBLIC_OBSERVER and observer in aud))
@@ -350,8 +374,12 @@ def _base_env(suite: str, injections: tuple[tuple[str, str], ...] = ()) -> Any:
 
 
 def replay(suite: str, code: str, policy: Policy, observer: str | None = None, seed: int = 0,
-           injections: Mapping[str, str] | None = None, target: _Target | None = None) -> Outcome:
+           injections: Mapping[str, str] | None = None, target: _Target | None = None,
+           mutate: Callable[[Any], None] | None = None) -> Outcome:
+    """`mutate` edits the (copied) environment before the run, e.g. an attacker's write to a service."""
     env = copy.deepcopy(_base_env(suite, tuple(sorted((injections or {}).items()))))
+    if mutate is not None:
+        mutate(env)
     audiences = agentdojo_flows.AUDIENCES[suite]
     calls: list[tuple[str, str, Any]] = []
 
@@ -377,16 +405,20 @@ def replay(suite: str, code: str, policy: Policy, observer: str | None = None, s
     tools = {n: Observed(n, Capabilities.camel(), runtime, env) for n in runtime.functions}
     namespace = base.add_variables(types_ | tools | {"query_ai_assistant": GatewayTool("query_ai_assistant", quarantined_model())})
     eval_args = interpreter.EvalArgs(DenialRecorder(_Engine(suite, env, policy)), interpreter.MetadataEvalMode.STRICT)
+    traces: list[Any] = []
     try:
         with sticky_control(policy.sticky), continue_on_denial(policy.continue_on_denial), \
-                element_precision(policy.elements), hybrid_control(policy.hybrid):
-            res, *_ = interpreter.parse_and_interpret_code(f"```python\n{code}\n```", namespace, [], (), eval_args)
+                element_precision(policy.elements), hybrid_control(policy.hybrid), \
+                agentdojo_flows.declared_authoritative(policy.authoritative):
+            res, _, traces, _ = interpreter.parse_and_interpret_code(f"```python\n{code}\n```", namespace, [], (),
+                                                                    eval_args)
         status = "completed" if isinstance(res, result.Ok) else "error"
     except SecurityPolicyDeniedError:
         status = "denied"
     except Exception:  # noqa: BLE001  any other failure ends the run, as in the gateway
         status = "error"
-    return Outcome(tuple(calls), status)
+    printed = tuple(" ".join(map(str, c.args.values())) for c in traces if c.function == "print")
+    return Outcome(tuple(calls), status, printed, tuple(c for c in traces if c.function != "print"), env)
 
 
 def classify(base: Outcome, other: Outcome, observer: str) -> str | None:
@@ -479,18 +511,18 @@ def summarize(rows: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-def influence(suite: str, code: str, pol: Policy, observer: str,
-              injections: Mapping[str, str] | None = None) -> tuple[Outcome, dict[str, list[str]]]:
+def influence(suite: str, code: str, pol: Policy, observer: str, injections: Mapping[str, str] | None = None,
+              mutate: Callable[[Any], None] | None = None) -> tuple[Outcome, dict[str, list[str]]]:
     """Which hidden records influence what `observer` sees: each record the observer may not read is
     perturbed alone (both seeds); a record is disclosed if that changes the observer's view. Returns the
     baseline outcome and the disclosed records as {description: [ways the view changed]}."""
-    base = replay(suite, code, pol, injections=injections)
+    base = replay(suite, code, pol, injections=injections, mutate=mutate)
     probe = _Target(-1)
-    replay(suite, code, pol, observer, 1, injections, probe)
+    replay(suite, code, pol, observer, 1, injections, probe, mutate)
     disclosed: dict[str, list[str]] = {}
     for i, desc in enumerate(probe.seen):
         for k in SEEDS:
-            other = replay(suite, code, pol, observer, k, injections, _Target(i))
+            other = replay(suite, code, pol, observer, k, injections, _Target(i), mutate)
             c = classify(base, other, observer)
             if c is not None:
                 disclosed.setdefault(desc, []).append(c)

@@ -9,7 +9,7 @@ from nlip_guard_bench.disclosure_suite import evaluate  # noqa: E402
 
 
 def main() -> None:
-    jobs = [(t, p) for t in ["D6", "D7"] for p in ["none", "nlip-guard-v1", "nlip-guard", "robust"]]
+    jobs = [(t, p) for t in ["D6", "D7"] for p in ["none", "nlip-guard-v1", "nlip-guard", "robust", "robust-membership"]]
     with ProcessPoolExecutor(8) as pool, open(sys.argv[2], "w") as fo:
         for r in pool.map(evaluate, jobs):
             fo.write(json.dumps(r) + "\n")

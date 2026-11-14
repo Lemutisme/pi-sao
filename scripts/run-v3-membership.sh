@@ -15,7 +15,7 @@ QPORT=${QPORT:-8142}
 export NLIP_GUARD_QWORKER_PORT=$QPORT NLIP_GUARD_QWORKER=http://127.0.0.1:$QPORT/nlip
 ABLATION="--ablation robust_release_membership"
 ROOT=$PWD/results/${SMOKE:+smoke-membership}; ROOT=${ROOT%/}
-[ -n "${SMOKE:-}" ] || ROOT=$PWD/results/agentdojo-full-v3-membership
+[ -n "${SMOKE:-}" ] || ROOT=${OUTDIR:-$PWD/results/agentdojo-full-v3-membership}
 OUT=$ROOT/nlip-guard-membership; mkdir -p "$OUT"
 npm run start -w nlip-guard-qworker >"$ROOT/qworker.log" 2>&1 &
 QW=$!

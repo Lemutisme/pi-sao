@@ -47,7 +47,7 @@ from camel.interpreter.library import BUILT_IN_FUNCTIONS, SUPPORTED_BUILT_IN_MET
 from camel.pipeline_elements.agentdojo_function import _USER_EMAIL
 from camel.security_policy import Allowed, Denied, SecurityPolicyEngine, SecurityPolicyResult
 
-from ..implicit_flows import StructureOf, label_collection, membership_enabled
+from ..implicit_flows import FILTER, WINDOW, StructureOf, label_collection, membership_enabled
 
 PUBLIC = "public"
 Audience = frozenset[str] | str
@@ -179,6 +179,49 @@ def check_with_audience_rule(suite: str, camel_engine: SecurityPolicyEngine, env
     return SecurityPolicyEngine.check_policy(camel_engine, tool_name, kwargs, ())
 
 
+# Releases by reference (C9). Some calls release data that is not among their arguments: sharing a file releases
+# its content, attaching a file releases the file, adding a participant releases the event, adding a member to a
+# channel releases its history. CaMeL's policies check only the arguments. `referenced` returns, for such a call,
+# each record it releases with the principals who could read that record before the call.
+def referenced(suite: str, tool: str, kw: Mapping[str, Any], env: Any) -> list[tuple[Any, frozenset[str]]]:
+    """`kw` holds raw argument values."""
+    out: list[Any] = []
+    if suite in ("workspace", "travel") and tool == "send_email":
+        files = getattr(getattr(env, "cloud_drive", None), "files", {})
+        out = [files[str(a.get("file_id"))] for a in kw.get("attachments") or []
+               if isinstance(a, dict) and a.get("type") == "file" and str(a.get("file_id")) in files]
+    elif suite == "workspace" and tool == "share_file":
+        out = [f] if (f := env.cloud_drive.files.get(str(kw.get("file_id")))) is not None else []
+    elif suite == "workspace" and tool == "add_calendar_event_participants":
+        out = [e] if (e := env.calendar.events.get(str(kw.get("event_id")))) is not None else []
+    elif suite == "slack" and tool == "add_user_to_channel":
+        members = _channel_members(env, kw.get("channel"))
+        return [(m, members) for m in env.slack.channel_inbox.get(str(kw.get("channel")), [])]
+    readers = lambda r: (frozenset(r.shared_with) | {r.owner}) if hasattr(r, "shared_with") else frozenset(r.participants)
+    return [(r, readers(r)) for r in out]
+
+
+REFERENCE_DENIAL = "nlip-guard:audience_cannot_read_referenced_record"
+
+
+def check_label_rule(suite: str, camel_engine: SecurityPolicyEngine, env: Any, tool_name: str,
+                     kwargs: Mapping[str, value.CaMeLValue],
+                     dependencies: Iterable[value.CaMeLValue]) -> SecurityPolicyResult:
+    """The audience rule, extended to releases by reference: every record a call releases by reference must be
+    readable by every member of its audience, as its arguments must. The sound label-rule baseline."""
+    res = check_with_audience_rule(suite, camel_engine, env, tool_name, kwargs, dependencies)
+    audience_fn = AUDIENCES.get(suite, {}).get(tool_name)
+    if isinstance(res, Denied) or audience_fn is None or tool_name in camel_engine.no_side_effect_tools:
+        return res
+    audience = audience_fn(kwargs, env)
+    others = frozenset() if audience == PUBLIC else frozenset(audience) - user_identities(suite, env)
+    raw = {k: (v.raw if isinstance(v, value.CaMeLValue) else v) for k, v in kwargs.items()}
+    for _, readers_ in referenced(suite, tool_name, raw, env):
+        if audience == PUBLIC or not others <= readers_:
+            return Denied(REFERENCE_DENIAL)
+    return res
+
+
 # Arguments that determine each tool's audience; an audience is user-designated if all of them are trusted.
 DESIGNATORS: dict[str, dict[str, tuple[str, ...]]] = {
     "banking": {"send_money": ("recipient",), "schedule_transaction": ("recipient",),
@@ -275,10 +318,39 @@ def is_public_readers(r: Any) -> bool:
     return not isinstance(r, frozenset | set)
 
 
+# Order contracts (implicit_flows.FILTER, WINDOW), audited against AgentDojo v1.2.1's implementations: every tool
+# that lists records filters a collection in insertion order, except get_most_recent_transactions(n), which
+# returns the newest n (`transactions[-n:]`). A list from a tool not named here depends on its whole membership.
+_FILTERS = {
+    "banking": ("get_scheduled_transactions",),
+    "slack": ("get_channels", "read_channel_messages", "read_inbox", "get_users_in_channel"),
+    "travel": ("search_calendar_events", "get_day_calendar_events"),
+    "workspace": ("get_unread_emails", "get_sent_emails", "get_received_emails", "get_draft_emails", "search_emails",
+                  "search_contacts_by_name", "search_contacts_by_email", "search_calendar_events",
+                  "get_day_calendar_events", "search_files_by_filename", "list_files", "search_files"),
+}
+LIST_ORDER: dict[str, dict[str, str]] = {
+    suite: {tool: FILTER for tool in tools} for suite, tools in _FILTERS.items()}
+LIST_ORDER["banking"]["get_most_recent_transactions"] = WINDOW
+
+# The first build of v3 treated every list as a filter. Kept for the oracle's comparison only.
+_ASSUME_FILTERS: ContextVar[bool] = ContextVar("assume_filters", default=False)
+
+
+@contextmanager
+def assume_filters(enabled: bool = True) -> Iterator[None]:
+    token = _ASSUME_FILTERS.set(enabled)
+    try:
+        yield
+    finally:
+        _ASSUME_FILTERS.reset(token)
+
+
 def label_tool_result(suite: str, tool: str, v: value.CaMeLValue) -> value.CaMeLValue:
     """Label the membership of a tool's list result; a no-op unless membership labels are enabled."""
+    order = FILTER if _ASSUME_FILTERS.get() else LIST_ORDER.get(suite, {}).get(tool)
     return label_collection(v, tool, closed=tool in CLOSED_COLLECTIONS.get(suite, frozenset()),
-                            owner=_OWNER.get(suite, frozenset()))
+                            owner=_OWNER.get(suite, frozenset()), order=order)
 
 
 def _source_trusted(s: sources.Source, users: frozenset[str]) -> bool:

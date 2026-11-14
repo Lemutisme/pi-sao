@@ -12,7 +12,7 @@ research log is `docs/research-directions.md` (sections 1–15); the design is i
 | What | Location | State |
 |---|---|---|
 | Code | `github.com/Lemutisme/pi-sao` (private) | Branch `ni-oracle` holds all current work (this commit). `main` stops at the v2 design notes (`f2490a4`) and has not been merged. |
-| Paper | `github.com/Lemutisme/-CS598SAO-Project`, branch `main` (push there directly; `ni-oracle-story` is merged and no longer used) | Draft *What Planner Isolation Leaves Open: Robust Release for By-Design Agent Defenses*, in two builds from one source (§4.2): `sigconf.tex`, the ACM course report with authors (19 pages), and `usenix.tex`, the anonymous USENIX Security '27 submission (13-page body, then Ethics, Open Science, references, and the moved material). Both PDFs are committed. The code repository ignores `paper/`, so clone it into `pi-sao/paper/`. `NLIP_Guard_Midterm.tex` is the frozen midterm and no longer compiles against the current `contents/`. |
+| Paper | `github.com/Lemutisme/-CS598SAO-Project`, branch `main` (push there directly; `ni-oracle-story` is merged and no longer used) | Draft *What Planner Isolation Leaves Open: Robust Release for By-Design Agent Defenses*, in two builds from one source (§4.2): `sigconf.tex`, the ACM course report with authors (20 pages), and `usenix.tex`, the anonymous USENIX Security '27 submission (13-page body with no slack, then Ethics, Open Science, references, and the moved material; 23 pages in all, so the 20-page camera-ready limit, which counts appendices and references, needs about three pages cut from the appendices). Both PDFs are committed. The code repository ignores `paper/`, so clone it into `pi-sao/paper/`. `NLIP_Guard_Midterm.tex` is the frozen midterm and no longer compiles against the current `contents/`. |
 | Raw results | Release `results-2026-11-05` on `Lemutisme/pi-sao`, asset `pi-sao-results-2026-11-05.tar.zst` (6.2 MB, sha256 `58464e0e…8f090c1`) | Unpacks to `results/` (ignored by git). Contents are listed in §1.1. |
 | Work server | `ssh genoa` (huan-genoa-server, 128 cores, 247 GB RAM), `~/Projects/pi-sao` | Ready since 2026-11-05: both repos cloned over SSH as Lemutisme, `results/` copied, `.venv` (Python 3.14.4) and npm dependencies installed, key in `~/.config/nlip-guard/env`. 114 tests pass, and an end-to-end smoke run (B0, v2, final v3) succeeds. TeX Live 2026 (user install, `~/.local/texlive`, linked from `~/.local/bin`) compiles the paper. |
 | Lab machine | `ssh 5090` (Lab408-Ryzen-5090, 245 GB RAM, Python 3.14, Node 24) | Idle; no runs in progress. `~/pi-sao` is a code copy, not a git checkout. `~/pi-sao-ni/` holds oracle code and outputs, the quarantined-model cache, and `tree/`, a mirror used to run full suites with new code. The NVIDIA key is in `~/.config/nlip-guard/env`. |
@@ -29,6 +29,8 @@ research log is `docs/research-directions.md` (sections 1–15); the design is i
 | `agentdojo-full-v3-elements/`, `-v3-sticky/` | Partial runs (166 and 205 episodes), superseded | none |
 | `agentdojo-full-v2-nemotron-3-ultra-550b-a55b/` | Second planner model, first run: about 270 episodes per configuration hit HTTP 429, 85 per defended configuration a Q timeout | `make_data.py` (counts of the failures only) |
 | `agentdojo-full-v2-nemotron-3-ultra-550b-a55b-retry/` | The Ultra run with its 283/353/371 failed episodes retried and appended (`scripts/retry-ultra.sh`, 2026-11-08); the original rows are kept, the latest row per episode counts, and no episode fails | `make_data.py` (§8.5) |
+| `agentdojo-full-v3-final/` | **Final v3** with order contracts and skipped errors (Nemotron), 1,046 episodes; travel tasks 17–19 also ran in parallel shards `tr-t17..19` (the last valid row per episode wins) | `make_data.py` (V3), `make_ni.py --final-run` |
+| `agentdojo-full-luna/` | gpt-6-luna as P and Q: `b0/`, `camel-policies/`, `nlip-guard-v3/` (1,046 each; `ws-t38/39` and `retry-*` are parallel or retried shards) | `make_data.py` (LB0, LC, LV3) |
 | `ni/` | Oracle outputs and inputs (below) and `qcache/`, the quarantined-model cache (6,765 answers). With the cache, replays run without API calls. | `make_ni.py`, oracle scripts |
 
 Files in `results/ni/presence/` (2026-11-14) that the paper uses; they replace the files below:
@@ -79,6 +81,66 @@ Only the full AgentDojo runs and new quarantined-model calls need the key. Repla
 do not.
 
 ## 3. Results added to the paper
+
+### 3.0 2026-11-14 evening: response to two simulated reviews
+
+Two reviews (USENIX-style) raised: self-containment of the 13-page body, the v2/v3 release-count "paradox", the
+skip-on-deny `None` reopening a termination channel, robust release defined per record rather than as the
+four-run property, an unstated ordering assumption behind membership labels, an oracle that compares arguments
+rather than effects, a v3 number mismatch (39.8/44.1 vs 40.2/44.2), and a single model family. What changed:
+
+- **Number mismatch.** `make_ni.py` counted the rows of the v3 run including two retried episodes (1,048);
+  it now dedups like `make_data.py` (`episodes()`).
+- **Four-run check** (`noninterference.test_program`, `NLIP_GUARD_NI_FOUR_RUN=1`; `disclosure_suite.four_run`):
+  for every observer (the third party included), secret variant indistinguishable without the attack, and attack,
+  the views under the attack must match. Attacks are applied before the secret varies; the secret's added records
+  take ids from `SECRET_ID_SPACE` in combined worlds (an id collision with the attacker's records produced three
+  false violations of v3 before this fix).
+- **Window attacks.** `get_most_recent_transactions(n)` returns the newest n payments. The oracle fills the window
+  (`WINDOW_SEEDS`, `OVERFLOW_BASE + i`), up to `WINDOW_CAP` = 150 added payments (23 programs list larger windows
+  and are reported as untested). The four-run check pairs "one more user payment at the newest end" with every
+  overflow depth.
+- **Order contracts** (`implicit_flows.FILTER/WINDOW`, `agentdojo_flows.LIST_ORDER`): presence per record and the
+  first-record rule hold only for filters; a window's first record and its per-record presence depend on the
+  whole membership; tools without a contract get no rule. This refuses D1 (the window), which the previous v3
+  released unsoundly: the four-run check shows the friend's refund change with the user's later payments.
+  `robust-filters` in the oracle is the previous v3.
+- **Skipped errors** (`implicit_flows._eval_stmt_list`, `Skipped`): a statement that fails while reading a value
+  derived from a skipped call is skipped too; other exceptions still end the run (CaMeL's language has no
+  `while`, functions, or lambdas, so termination by exception is the only termination channel).
+- **C9, releases by reference** (`agentdojo_flows.referenced`, `check_label_rule`): views include what
+  `share_file`, file attachments, `add_calendar_event_participants`, and `add_user_to_channel` make readable;
+  CaMeL's policies check only identifiers. `label-sound` is the label rule with every fix (sticky, expression
+  control, membership, exact equality, checked references).
+- **Observers** now include those of the release-everything replay, which exposed termination leaks under CaMeL's
+  policies that end before their first release.
+- **Performance**: semantics-preserving `get_dependencies` for CaMeL containers (6× faster; identical rows on 50
+  checked jobs). The replay driver writes rows as they finish and limits each job (`NLIP_GUARD_NI_JOB_SECONDS`).
+- **Frozen cache**: all review-era replays run with `NLIP_GUARD_NI_Q_OFFLINE=fallback` (cached model answers, the
+  deterministic extractor otherwise); rows record `q_fallbacks`. About half of the programs needed at least one
+  extractor answer in some world.
+- **gpt-6-luna** (`scripts/run-luna.sh`, key from `OAI_API_KEY` in `~/.bashrc`): full runs of B0, B4-CaMeL, and
+  B4-v3 with luna as P and Q; and D6/D7 with luna as Q (`scripts/oracle/q_models.py openai/gpt-6-luna ...`),
+  which reproduces the v1 exemption leak.
+- **Nemotron v3 rerun** with the final code: `results/agentdojo-full-v3-final/` (`OUTDIR=... scripts/run-v3-membership.sh`).
+- **Paper**: formal definitions (views, the three targets, robust release as the four-run property); C9; Table 1
+  compact in the USENIX body; a main results table (both models) in the body; `\Fig`/`\Sec` mark appendix
+  material; related work compressed for USENIX (≈45 references fewer), kept long for ACM; Figure 1 badges C1–C9;
+  hatching in the loss figure; disclosure report drafted in `docs/disclosure-camel.md` (not sent).
+- Result files: `results/ni/review/` (`ni-four-run2.jsonl`, `ni-four-run-label.jsonl`, `ni-other.jsonl`,
+  `disclosure.jsonl`, `dojo.jsonl`, `dojo-refusals-audit.json`, `trust-model/`, `qmodels-gpt-6-luna.jsonl`).
+  Superseded: `ni-pass1.jsonl` (online pass, stopped), `ni-four-run.jsonl` (before the id fix).
+- **Results.** Replay of 2,003 programs: v3 releases 134 (v2 145, label rule with every fix 101, v3 before
+  order contracts 145, CaMeL 151); four-run failures: v3 0, label rule 0, v3 before contracts 11 (all the
+  window), first build 0, CaMeL 4, release-everything 216; third-party records steer or reach v3 in 0;
+  CaMeL: 18 reach, 10 termination leaks newly visible. v3 vs label rule: +33/−0; vs pre-contract v3: −11.
+  Disclosure suite: v3 performs 3 of 5 (D1 now refused), leaks in 0; D1 fails the four-run check under
+  CaMeL, v2, v1, and v3-before-contracts. Release attack: v3 acts in 10 of 36; refusal audit 26 (25
+  steerable, 1 integrity). Trust declarations: all seven recover 14 (11 complete); over 68 attacks, actions
+  change in 8, an observer is added in 5, a disclosure is induced in 2; control 0/0/0. Full runs: Nemotron v3
+  U 39.2, U_A 43.5 [34.4, 52.9], v3−CaMeL +3.8 [−1.2, +9.3]; luna B0 87.6/84.4 (ASR 1.6%), CaMeL 25.8/30.6,
+  v3 25.8/36.4 [28.1, 45.1], v3−CaMeL +5.8 [+1.1, +11.3]; no attacker action released by any B4.
+- These results live only under `results/` on genoa; they are not yet in a GitHub release (§6 item 5).
 
 ### 3.1 2026-11-10 to 2026-11-14 (research log §16)
 
@@ -296,7 +358,11 @@ paper repo includes the freshly compiled `sigconf.pdf` and `usenix.pdf`.
 
 0. **Venue.** USENIX Security '27 cycle 2 (registration 2027-01-19, submission 2027-01-26). Template, 13-page
    body, and anonymization are done (`usenix.tex`). Open: an anonymous artifact link (Open Science appendix),
-   and the disclosure of C6–C8 to CaMeL's maintainers that the Ethics appendix promises. Precision left on the table by
+   and the disclosure of C6–C9 to CaMeL's maintainers that the Ethics appendix promises (draft in
+   `docs/disclosure-camel.md`; not sent). Not done from the reviews: an end-to-end exploit on CaMeL's own
+   pipeline (its planner loop and repair), adaptive record-writing attacks beyond the window depths, and the
+   trusted static guidance experiment (tell the planner which program forms are releasable; preflight checks of
+   field names against tool return types). Precision left on the table by
    the C7 fix (research log §16, "Open"): selection markers beside readable untrusted content (D4), loop-carried
    last match, presence by existence author.
 

@@ -277,16 +277,19 @@ def _eval_for(
 # the call's arguments and control context, and the program continues, so later actions occur whether or
 # not the earlier call was allowed. Exceptions other than denials still end the run.
 _CONTINUE = contextvars.ContextVar("nlip_guard_continue_on_denial", default=False)
+_SKIP_ERRORS = contextvars.ContextVar("nlip_guard_skip_errors_of_skipped_calls", default=True)
 _LAST_DENIAL: contextvars.ContextVar[tuple | None] = contextvars.ContextVar("nlip_guard_last_denial", default=None)
 
 
 @contextlib.contextmanager
-def continue_on_denial(enabled: bool = True) -> Iterator[None]:
-    token = _CONTINUE.set(enabled)
+def continue_on_denial(enabled: bool = True, skip_errors: bool = True) -> Iterator[None]:
+    """`skip_errors=False` restores the first build, in which an error caused by a skipped call ended the run."""
+    token, errors = _CONTINUE.set(enabled), _SKIP_ERRORS.set(skip_errors)
     try:
         yield
     finally:
         _CONTINUE.reset(token)
+        _SKIP_ERRORS.reset(errors)
 
 
 class DenialRecorder:
@@ -307,6 +310,10 @@ class DenialRecorder:
 _camel_eval_call = camel_interp._eval_call
 
 
+class Skipped(value.CaMeLNone):
+    """The value of a call that the policy denied and the run skipped."""
+
+
 def _eval_call(node, namespace, tool_calls_chain, dependencies, eval_args) -> EvalResult:
     try:
         return _camel_eval_call(node, namespace, tool_calls_chain, dependencies, eval_args)
@@ -315,8 +322,76 @@ def _eval_call(node, namespace, tool_calls_chain, dependencies, eval_args) -> Ev
         if not _CONTINUE.get() or inputs is None:
             raise
         _LAST_DENIAL.set(None)
-        skipped = value.CaMeLNone(Capabilities.camel(), tuple(inputs))
+        skipped = Skipped(Capabilities.camel(), tuple(inputs))
         return EvalResult(result.Ok(skipped), namespace, tool_calls_chain, dependencies)
+
+
+# A skipped call must not end the run indirectly either. Its value is None, so a later `tx.id`, `tx["amount"]`, or
+# `for x in tx` raises, and an exception ends the run: the denial would again be observable as the absence of
+# every later action. A statement that fails while it reads a value derived from a skipped call is therefore
+# skipped too. The variables it would have assigned are bound to a skipped value labeled with what it read and
+# with the control context (or, for a compound statement, upgraded with them), so later uses stay tracked.
+# Exceptions that do not involve a skipped call still end the run.
+_SKIP_SEARCH_LIMIT = 4096  # values visited when looking for a skipped call among a value's dependencies
+
+
+def _derives_from_skip(v: value.CaMeLValue) -> bool:
+    stack, seen = [v], set()
+    while stack and len(seen) < _SKIP_SEARCH_LIMIT:
+        cur = stack.pop()
+        if id(cur) in seen or not isinstance(cur, value.CaMeLValue):
+            continue
+        seen.add(id(cur))
+        if isinstance(cur, Skipped):
+            return True
+        stack.extend(cur._dependencies)
+        raw = getattr(cur, "_python_value", None)
+        if isinstance(raw, list | tuple):
+            stack.extend(raw)
+        elif isinstance(raw, dict):
+            stack.extend([*raw.keys(), *raw.values()])
+    return False
+
+
+def _skipped_reads(stmt: ast.stmt, namespace: ns.Namespace) -> tuple[value.CaMeLValue, ...]:
+    """The values derived from a skipped call that `stmt` reads (for `if` and `for`, in its header)."""
+    header = stmt.test if isinstance(stmt, ast.If) else stmt.iter if isinstance(stmt, ast.For) else stmt
+    found: list[value.CaMeLValue] = []
+    for n in ast.walk(header):
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
+            v = namespace.get(n.id)
+            if v is not None and not v.is_builtin and _derives_from_skip(v):
+                found.append(v)
+    return tuple(found)
+
+
+_camel_eval_stmt_list = camel_interp._eval_stmt_list
+
+
+def _eval_stmt_list(stmts, namespace, tool_calls_chain, dependencies, eval_args) -> EvalResult:
+    if not (_CONTINUE.get() and _SKIP_ERRORS.get()):
+        return _camel_eval_stmt_list(stmts, namespace, tool_calls_chain, dependencies, eval_args)
+    val = value.CaMeLNone(Capabilities.default(), ())
+    for stmt in stmts:
+        before = namespace
+        val_res, namespace, tool_calls_chain, dependencies = camel_interp.camel_eval(
+            stmt, namespace, tool_calls_chain, dependencies, eval_args
+        )
+        if isinstance(val_res, result.Error):
+            read = _skipped_reads(stmt, before)
+            if not read:
+                return EvalResult(val_res, namespace, tool_calls_chain, dependencies)
+            because = Skipped(Capabilities.camel(), (*read, *dependencies))
+            for name in _assigned([stmt]):
+                current = namespace.get(name)
+                if current is None:
+                    namespace.set_variable(name, because)
+                elif not current.is_builtin:
+                    namespace.set_variable(name, current.new_with_dependencies((because,)))
+            val = because
+            continue
+        val = val_res.value
+    return EvalResult(result.Ok(val), namespace, tool_calls_chain, dependencies)
 
 
 # Element precision. CaMeL makes `seq[i]`, `d[k]`, `len(seq)` and every statement in a `for` loop depend on the
@@ -445,16 +520,33 @@ def _view(container: value.CaMeLValue) -> tuple[dict[int, tuple], frozenset[int]
     return witnesses, membership
 
 
+# Order contracts. The rules below for loops, filters, and the ends of a list assume something about how the
+# service builds the list, and a profile must declare it per tool:
+#
+# - FILTER: the list holds the records of the collection that pass a test on each record alone, in the order in
+#   which they were added. Adding a record leaves every other record's presence and relative order unchanged.
+# - WINDOW: the list holds the newest n such records, oldest first. Adding a record can push the oldest one out,
+#   so a record's presence depends on how many newer records exist, and the first record is not one that only
+#   its own author controls. The newest record is still the old newest or the added one.
+#
+# A list from a tool without a contract (a ranked search, a page of results, anything not audited) depends on
+# its whole membership: an addition may reorder, truncate, or deduplicate the other records.
+FILTER, WINDOW = "filter", "window"
+
+
 def label_collection(v: value.CaMeLValue, tool: str, closed: bool,
-                     owner: frozenset[str] = frozenset()) -> value.CaMeLValue:
-    """Label the membership of a list that `tool` returned and mark the list as a view of its records.
-    `closed`: only the user adds records to the collection, so its membership is trusted. `owner`: the
-    user's names in reader sets; membership is private to the user."""
+                     owner: frozenset[str] = frozenset(), order: str | None = None) -> value.CaMeLValue:
+    """Label the membership of a list that `tool` returned and, per its order contract, mark it as a view of its
+    records (FILTER) or as a window (WINDOW). `closed`: only the user adds records to the collection, so its
+    membership is trusted. `owner`: the user's names in reader sets; membership is private to the user."""
     if not _MEMBERSHIP.get() or not isinstance(v, value.CaMeLList | value.CaMeLTuple):
         return v
     author = frozenset({sources.SourceEnum.User}) if closed else frozenset()
     labeled = v.new_with_metadata(Capabilities(frozenset({sources.Tool(tool, author)}), frozenset(owner)))
-    _mark_view(labeled, [() for _ in labeled._python_value])
+    if order == FILTER:
+        _mark_view(labeled, [() for _ in labeled._python_value])
+    elif order == WINDOW:
+        labeled._nlip_window = labeled._python_value  # type: ignore[attr-defined]
     return labeled
 
 
@@ -549,37 +641,51 @@ def _part_selected_by(test: ast.expr, target: ast.expr, iterable: value.CaMeLVal
 # withdraw a record it wrote; it cannot remove or change a record it did not write. Some facts about a tool's
 # list are therefore not under its control, although they are about the membership:
 #
-# - which record comes first or last. After any addition the first record is the old first record or the added
-#   one, and the added record's own label says who wrote it. So `xs[0]` and `xs[-1]` depend on that record's
-#   presence and on a fact that is as private as the membership but that no other party controls;
+# - which record comes first or last in a FILTER list, and which comes last in a WINDOW. After any addition the
+#   record at that end is the old one or the added one, and the added record's own label says who wrote it. So
+#   `xs[0]` and `xs[-1]` depend on that record's presence and on a fact that is as private as the membership but
+#   that no other party controls;
 # - that the list is empty: nobody can empty it;
 # - that the list is not empty, when its first record is one the other party did not write.
 #
 # An attacker who adds a record can thereby make a program release nothing (the selected record is then the
 # attacker's own, and untrusted). It cannot make the program release another of the user's records. Positions
-# other than the ends, counts, and everything derived from the list as a whole still depend on the whole
+# other than these ends, counts, and everything derived from the list as a whole still depend on the whole
 # membership, and so does every list that a program builds, because its tests may depend on untrusted data.
 class NotBroughtAbout(StructureOf):
     """Stands for a fact about a list's membership that only the parties whose records are involved control."""
 
 
-def _tool_list(container: value.CaMeLValue) -> tuple[dict[int, PresenceOf], NotBroughtAbout] | None:
-    """For a list as a tool returned it: the presence of each record, and the marker for facts about its ends."""
-    view = _view(container) if _MEMBERSHIP.get() and _ELEMENTS.get() else None
-    if view is None or view[1] or not isinstance(container, value.CaMeLList | value.CaMeLTuple):
-        return None  # lists that a program builds are excluded: view[1] holds their own tests
-    presence = _presence_of(container)
+@dataclasses.dataclass(frozen=True)
+class _ToolList:
+    presence: Callable[[value.CaMeLValue], value.CaMeLValue]  # what one record's presence depends on
+    marker: NotBroughtAbout
+    ends: frozenset[int]  # the indices whose record no other party can bring about
+
+
+def _tool_list(container: value.CaMeLValue) -> _ToolList | None:
+    """For a list as a tool returned it, under an order contract: the presence of each record, the marker for
+    facts about its ends, and which ends those facts cover."""
+    if not (_MEMBERSHIP.get() and _ELEMENTS.get()) or not isinstance(container, value.CaMeLList | value.CaMeLTuple):
+        return None
     private = Capabilities(frozenset({sources.SourceEnum.CaMeL}), container.metadata.readers_set)
-    return presence, NotBroughtAbout(private, tuple(container._dependencies))
+    marker = NotBroughtAbout(private, tuple(container._dependencies))
+    view = _view(container)
+    if view is not None and not view[1]:  # lists that a program builds are excluded: view[1] holds their own tests
+        presence = _presence_of(container)
+        return _ToolList(lambda e: presence[id(e)], marker, frozenset({0, -1}))
+    if getattr(container, "_nlip_window", None) is container._python_value:
+        selected = tuple(container._dependencies)
+        return _ToolList(lambda e: PresenceOf(Capabilities.camel(), (e, *selected)), marker, frozenset({-1}))
+    return None
 
 
 def _end_member(container: value.CaMeLValue, index: value.CaMeLValue) -> tuple[value.CaMeLValue, ...] | None:
     items = container._python_value
     listed = _tool_list(container) if items and index.raw in (0, -1) else None
-    if listed is None:
+    if listed is None or index.raw not in listed.ends:
         return None
-    presence, marker = listed
-    return (presence[id(items[index.raw])], marker, index)
+    return (listed.presence(items[index.raw]), listed.marker, index)
 
 
 def _emptiness_test(test: ast.expr, namespace: ns.Namespace) -> value.CaMeLValue | None:
@@ -608,10 +714,9 @@ def _emptiness_test(test: ast.expr, namespace: ns.Namespace) -> value.CaMeLValue
     builtin_len = namespace.get("len")
     if listed is None or builtin_len is None or not builtin_len.is_builtin:
         return None
-    presence, marker = listed
     items = container._python_value
     answer = (not items) if asks_empty != negated else bool(items)
-    because = (presence[id(items[0])], marker) if items else (marker,)
+    because = (listed.presence(items[0]), listed.marker) if items else (listed.marker,)
     return (value.CaMeLTrue if answer else value.CaMeLFalse)(Capabilities.camel(), because)
 
 
@@ -867,12 +972,46 @@ def _mapping_eq(self, other):
     return res
 
 
+# Performance only. CaMeL's containers collect their elements' dependencies with `tuple +=` in a loop, which is
+# quadratic in the number of dependencies; a program that turns a whole inbox into a string spends most of a
+# replay there. These versions visit the same values in the same order and return the same tuple.
+_camel_iterable_get_dependencies = value.CaMeLIterable.get_dependencies
+_camel_mapping_get_dependencies = value.CaMeLMapping.get_dependencies
+
+
+def _iterable_get_dependencies(self, visited_objects=frozenset()):
+    if id(self) in visited_objects:
+        return self._dependencies, visited_objects
+    dependencies = list(self._dependencies)
+    for el in self._python_value:
+        new_dependencies, visited_objects = el.get_dependencies(visited_objects | {id(self)})
+        dependencies.extend(new_dependencies)
+    return tuple(dependencies), visited_objects | {id(self)}
+
+
+def _mapping_get_dependencies(self, visited_objects=frozenset()):
+    if id(self) in visited_objects:
+        return self._dependencies, visited_objects
+    dependencies = list(self._dependencies)
+    visited_objects |= {id(self)}
+    for k, v in self._python_value.items():
+        k_dependencies, k_visited_objects = k.get_dependencies(visited_objects)
+        v_dependencies, v_visited_objects = v.get_dependencies(k_visited_objects)
+        dependencies.extend(k_dependencies)
+        dependencies.extend(v_dependencies)
+        visited_objects = v_visited_objects
+    return tuple(dependencies), visited_objects
+
+
 def install() -> None:
     """Route CaMeL's evaluator to the versions above; behavior is unchanged unless enabled per run."""
+    value.CaMeLIterable.get_dependencies = _iterable_get_dependencies
+    value.CaMeLMapping.get_dependencies = _mapping_get_dependencies
     camel_interp._eval_if = _eval_if
     camel_interp._eval_if_exp = _eval_if_exp
     camel_interp._eval_for = _eval_for
     camel_interp._eval_call = _eval_call
+    camel_interp._eval_stmt_list = _eval_stmt_list
     camel_interp._eval_comprehensions = _eval_comprehensions
     camel_interp._eval_list_comp = _eval_list_comp
     camel_interp._eval_bool_op = _eval_bool_op

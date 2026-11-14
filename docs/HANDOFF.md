@@ -1,4 +1,4 @@
-# Handoff: NLIP-Guard research state (2026-11-09)
+# Handoff: NLIP-Guard research state (2026-11-14)
 
 Author: Lemutisme
 
@@ -23,13 +23,25 @@ research log is `docs/research-directions.md` (sections 1–15); the design is i
 |---|---|---|
 | `agentdojo-full-v0/`, `-v1/`, `-v2/` | Full AgentDojo runs, Nemotron 3.5 Super (B0, CaMeL's policies, NLIP-Guard v1/v2), including gateway databases | `paper/figures/make_data.py` |
 | `agentdojo-full-v3-robust/` | Robust release with sticky control ("v3s") | `make_ni.py --robust-run` |
-| `agentdojo-full-v3-hybrid/` | **Final v3** (robust release, element precision, hybrid control), 1,046 episodes, 0 errors | `make_data.py`, `make_ni.py --final-run` |
+| `agentdojo-full-v3-membership/` | **Final v3** (`--ablation robust_release_membership`: robust release, membership labels, expression control, exact equality, hybrid control), 1,046 episodes (`scripts/run-v3-membership.sh`) | `make_data.py`, `make_ni.py --final-run` |
+| `agentdojo-full-v3-membership-pre-regex/`, `-no-exact-eq/`, `-sole-member-only/` | Superseded runs of the same configuration before the last three fixes | none |
+| `agentdojo-full-v3-hybrid/` | v3 as first built (public membership), 1,046 episodes, 0 errors | `make_ni.py --first-run` |
 | `agentdojo-full-v3-elements/`, `-v3-sticky/` | Partial runs (166 and 205 episodes), superseded | none |
 | `agentdojo-full-v2-nemotron-3-ultra-550b-a55b/` | Second planner model, first run: about 270 episodes per configuration hit HTTP 429, 85 per defended configuration a Q timeout | `make_data.py` (counts of the failures only) |
 | `agentdojo-full-v2-nemotron-3-ultra-550b-a55b-retry/` | The Ultra run with its 283/353/371 failed episodes retried and appended (`scripts/retry-ultra.sh`, 2026-11-08); the original rows are kept, the latest row per episode counts, and no episode fails | `make_data.py` (§8.5) |
 | `ni/` | Oracle outputs and inputs (below) and `qcache/`, the quarantined-model cache (6,765 answers). With the cache, replays run without API calls. | `make_ni.py`, oracle scripts |
 
-Files in `results/ni/` that the paper uses:
+Files in `results/ni/presence/` (2026-11-14) that the paper uses; they replace the files below:
+
+- `ni-final.jsonl` (all eleven policies) and `ni-final-robust.jsonl` (the four robust policies after the
+  confidentiality-override fix, and `camel-exact`): every v2 program with content, third-party, and own-record
+  changes. Pass `ni-final-robust.jsonl` first to `make_ni.py --oracle`; the first file wins per row.
+- `disclosure.jsonl`, `dojo.jsonl`: the suite and the AgentDojo 2×2 under every policy (`scripts/oracle/run_suites.sh`).
+- `exact-equality.json`: C8 on the default data (`scripts/oracle/exact_equality.py`).
+- `trust-model/`, `dojo-refusals-audit.json`: the trust experiment and refusal audit with v3 as `robust-membership`.
+- `stale/`: outputs of intermediate code versions, kept for reference only.
+
+Files in `results/ni/` that earlier drafts used:
 
 - `ni-v2-final.jsonl`, `ni-v2-elements.jsonl`, `ni-v2-hybrid2.jsonl`: label-noninterference replays of all 2,003 v2
   programs under nine policies.
@@ -66,7 +78,35 @@ mkdir -p ~/.config/nlip-guard && printf 'NVIDIA_API_KEY=...\n' > ~/.config/nlip-
 Only the full AgentDojo runs and new quarantined-model calls need the key. Replays that hit `results/ni/qcache`
 do not.
 
-## 3. Results added to the paper (2026-11-06 to 2026-11-09)
+## 3. Results added to the paper
+
+### 3.1 2026-11-10 to 2026-11-14 (research log §16)
+
+- **C7, membership.** v3 as first built inherited CaMeL's public, authorless label for a list's membership. The
+  oracle, extended to add and remove records, shows it: under the first build a third party's records change an
+  observer's view in 42 of 2,003 programs and a second record of the user's in 11, and the probes in
+  `bench/tests/test_membership.py` turn it into steering. Fixed by membership labels, presence per record,
+  selection by identity, and first/last/emptiness facts (`implicit_flows.py`, `agentdojo_flows.py`).
+- **C6 extended**: comprehension filters and `and`/`or` decide what runs outside CaMeL's control context;
+  `expression_control`.
+- **C8, `==` compares prefixes** in CaMeL's interpreter. With C7 it lets a third party's invitation redirect the
+  follow-up-meeting programs under CaMeL's published policies (18 programs reach the third party; 3 with exact
+  equality). `exact_equality`.
+- **Slips**: file readers omit the owner (fixed in our audience), `delete_email_policy` inverted, Travel
+  reservation policies name each other's fields; our `_CONFIDENTIALITY_DENIAL` missed two CaMeL messages.
+- **Final v3** = `--ablation robust_release_membership` (oracle: `robust-membership`). Replay: 145 releases (v2
+  145, CaMeL 151, first build 174); no content leak; third-party records never steer or reach (they withhold an
+  append in 20 programs); six own-record effects, all updates of the user's closed scheduled payments.
+  Disclosure suite: 4 of 5 requested disclosures (D4 refused), no leak. Full run: U 39.8, U_A 44.1, ASR 0
+  (two Q timeouts retried by resuming `scripts/run-v3-membership.sh`).
+- **Statistics**: cluster bootstrap over user tasks for attacked episodes, ICC and effective n, task-macro U_A,
+  paired differences (`make_data.py` §15). Ultra's other terminations split into run-time errors after tool
+  access versus rejected last submissions.
+- **Paper**: USENIX Security '27 framing (threat model with attacker, surfaces, generality, practicality; record-
+  writing attacker; Ethics and Open Science appendices). Still ACM sigconf; the USENIX template and the 13-page
+  body limit are open (§6).
+
+### 3.2 2026-11-06 to 2026-11-09
 
 Paper commits `05ffe6c` and `4f1ffaa` (branch `ni-oracle-story`) bring the draft up to date. Every number below is a macro
 from `make_data.py` or `make_ni.py`.
@@ -145,6 +185,12 @@ export NLIP_GUARD_NI_V1_FLOWS=scripts/oracle/agentdojo_flows_v1.py        # need
 - `dump_programs.py`: programs per AgentDojo task.
 
 ### 4.2 Paper numbers and PDF
+
+`scripts/make-paper-numbers.sh` runs everything below with the 2026-11-14 inputs (`results/ni/presence/`) and
+compiles the PDF. The replays behind those inputs: `scripts/oracle/run_presence.sh` (all programs, online Q),
+`scripts/oracle/run_suites.sh` (disclosure suite and 2×2), `scripts/oracle/exact_equality.py`,
+`scripts/oracle/refusal_audit.py ... robust-membership`, and `scripts/oracle/trust_model.py` (base policy from
+`NLIP_GUARD_TRUST_BASE`, default `robust-membership`). The older invocation:
 
 ```bash
 .venv/bin/python paper/figures/make_data.py                 # v0–v2 numbers -> paper/figures/numbers.tex
@@ -232,6 +278,12 @@ paper repo includes the freshly compiled `sigconf.pdf`.
   line contains PATTERN; it kills that shell. Kill the saved PID instead.
 
 ## 6. Open problems, in priority order
+
+0. **Venue.** USENIX Security '27 cycle 2 (registration 2027-01-19, submission 2027-01-26) needs the USENIX
+   template, a 13-page body, anonymization, an anonymous artifact link (Open Science appendix), and the
+   disclosure of C6–C8 to CaMeL's maintainers that the Ethics appendix promises. Precision left on the table by
+   the C7 fix (research log §16, "Open"): selection markers beside readable untrusted content (D4), loop-carried
+   last match, presence by existence author.
 
 1. **Trust model, field level.** The coarse declarations trust whole tool outputs, content included. The
    design memo (`results/ni/trust-model/design-memo.md`, gpt-6-astra, 2026-11-08; summary in

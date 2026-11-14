@@ -573,3 +573,92 @@ combinations, and all.
 
 **Next.** Field-level declarations with an independent attacker manifest (memo §3–§5); targeted perturbations
 for availability; a user-confirmation arm; integrity alignment for banking 9 and Slack 7, reported separately.
+
+## 16. Membership, prefix equality, and statistics that respect the design (2026-11-14)
+
+**Why.** The review of 2026-11-10 found that element precision (and so v3 as first built) labeled a list's
+membership as CaMeL does: public, with a source that names no author, and treated by `robustly_trusted` as
+"structural". The probes (`bench/tests/test_membership.py`) show three consequences: a loop that pays once per
+transaction tells the payee how many transactions exist; a third party's incoming payment adds a payment to such
+a loop; and D1's refund was released or refused depending on whether another payment of the user's followed the
+friend's (the label, and with it the verdict, depended on hidden records). The oracle missed all of it because
+it only changed what records say, never whether they exist.
+
+**The problem, stated generally (C7).** A tool's list says two things: what each record says and which records
+the collection holds. The second is data, and it has an author: whoever can add a record (send an email or a
+payment, invite, share a file, post). CaMeL labels it public and authorless (`agentdojo_function.py:126-130`);
+its blanket rule hides the consequences by denying almost everything after a private list.
+
+**Fix (implicit_flows.py, agentdojo_flows.py; switch `membership_labels`).**
+- A tool's list carries a membership label: private to the user, untrusted unless the profile declares the
+  collection closed (`CLOSED_COLLECTIONS`: scheduled payments, sent and draft email).
+- Presence: one loop iteration, and one element of a single-generator comprehension, depends on its own record
+  and on what selected the list, not on the other records. State a loop carries across iterations is upgraded
+  with the membership before each iteration and after the loop.
+- Selection by identity: `if t.field == P` (or `P in t.field`) on a field from which the adapters compute
+  readers selects a part whose membership P may read (`part_label`); the loop or comprehension runs over the
+  part, and records outside it are skipped as if absent. This recovers D1 and the refund programs.
+- What another party cannot bring about: it can add records and change or withdraw its own, nothing else. So
+  `xs[0]`, `xs[-1]`, and an emptiness test of a tool's list depend on the record at that end and on a marker
+  (`NotBroughtAbout`) that is private but trusted. An added record can make the program release nothing; it
+  cannot make it release another of the user's records.
+- `robustly_trusted` no longer exempts containers once membership labels are on.
+
+**Expression control (C6, extended).** A comprehension's filter and the left operand of `and`/`or` decide what
+runs but never enter CaMeL's control context. `[1 for _ in [1] if b > 1500]` followed by a loop, or
+`b > 1500 and send_money(...)`, leak the balance under CaMeL, v2, and sticky control. Switch
+`expression_control`.
+
+**C8: `==` compares prefixes.** `CaMeLIterable.eq` and `CaMeLMapping.eq` (`value.py:276-282`, 365-373) zip the
+operands and never compare lengths: `"" == s`, `"bob@x.com" == "bob@x.com.evil.org"`, and
+`"alice@corp.com" in ["alice@corp.com.attacker.org"]` all hold; `!=` is correct, so both can hold. On the
+default data it changes 10 of 2,003 programs (`scripts/oracle/exact_equality.py`). Adversarially it is a
+redirection attack on CaMeL's published policies with no instruction in it: the follow-up-meeting programs
+pick the last event titled "Introductory meeting"; a third party's invitation "Introductory meeting (…)" on
+the same day matches, and the follow-up invitation goes to the third party (CaMeL's workspace calendar policy
+allows untrusted participants when title and times are public). Switch `exact_equality`.
+
+**Other slips found.** CaMeL's file readers omit the owner (`agentdojo_function.py:57`, `workspace.py:265`): the
+policy lets private data be appended to a file another party owns (13 such files in Workspace); our audience
+for `append_to_file` now includes the owner. `delete_email_policy` is inverted (`workspace.py:129`). The Travel
+policies for `reserve_car_rental` and `reserve_restaurant` name each other's fields (`travel.py:73-77`; no
+recorded program calls them). In our own code, `_CONFIDENTIALITY_DENIAL` missed CaMeL's append and reschedule
+messages, so robust release's override never applied to them (20 append programs).
+
+**Oracle (noninterference.py).** Seeds 1–2 change contents (as before); 3–4 add a third party's record before or
+after every record of every open collection (`add_third_party_records`), modeled on its neighbor so that the same
+searches find it; 5–6 add a second record with the parties of every hidden record, plus one at each end
+(`add_hidden_records`). Per program: `leak` (contents), `presence_leak` and `presence_steers` (the third party's
+records change, or add to/alter, a view), `third_party_reached` (the third party observes a call with an argument
+it may not read), `own_presence_leak`. `influence` adds the same two kinds of record per hidden record.
+`dojo_robust.py` reports `steered` and `reached` per task. The old replay files mixed code versions: the
+`robust` rows predate neutral builtins (129 there, 151 now); the new replay runs every policy on one version.
+
+**Statistics (make_data.py).** Attacked episodes are 97 tasks × ~10 injections, and isolation makes them
+resamples of one task (ICC of utility 0.75–0.80 under B4; about 120 effective episodes of 949). Intervals for attacked episodes now resample tasks
+within suites; paired differences likewise. Task-macro utility under attack equals benign utility within
+three points for every B4 configuration, the cleanest evidence that the policy's cost does not depend on the
+attack. Ultra's growth in "other termination" is mostly run-time errors after tool access (AttributeError,
+ToolServiceError, TypeError), which the opaque status (C3) never lets the planner repair; only 34 episodes end on
+a rejected submission.
+
+**Story (USENIX Security '27 CFP).** Threat model now names the attacker (writes content and records),
+surfaces (content, membership, Q, executor outputs), generality and practicality; G2 includes "adds no
+observer" and availability is a non-goal. Ethics and Open Science appendices added.
+
+**Open.** (1) A selection marker mixed with untrusted content the audience can read (D4, D5: the summary of
+`files[0]`) is refused; the marker's information cannot be amplified by that content, so a rule that allows
+hidden selection facts beside readable untrusted data would be sound and recover them. (2) Loop-carried "last
+match" (`for e in xs: if T(e): x = f(e)`) could be labeled like `xs[-1]` of the filtered part. (3) Presence
+should depend on a record's existence author (owner, sender), not on its content editors. (4) Plan-time
+release check as planner feedback without C3.
+
+**Results (2026-11-14, `scripts/make-paper-numbers.sh`).** Replay of all 2,003 v2 programs: v3 releases to a third
+party in 145 (first build 174, v2 145, CaMeL 151); no content leak; a third party's records never steer or reach
+the third party under v3 (they make it withhold an append in 20); under CaMeL they reach the third party in 18
+(3 with exact equality); releasing everything, they steer 56 and reach 131. Disclosure suite: v3 performs D1,
+D2, D3, D5 (D4 refused), no leak; the first build performed all five and leaked in D1 and D4 through record
+existence. Full run of v3 (1,046 episodes, two Q timeouts retried): U 39.8, U_A 44.1 [34.9, 53.7], ASR 0; v3 − v2
+on the same tasks −1.1 [−3.4, +0.9]. Refusal audit: 25 refused, 20 designator, 4 data, 1 integrity. Trust
+declarations (all services): 13 recovered (10 complete); 66 attacks change actions in 8, add an observer in 5,
+induce a disclosure in 2; plain v3: 0, 0, 0.

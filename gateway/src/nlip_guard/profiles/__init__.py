@@ -57,6 +57,9 @@ class Profile:
     direct_tools: tuple[DirectTool, ...]
     direct_prompt: str
     call_direct: Callable[[ToolContext, str, dict[str, Any]], str]
+    # With membership labels: the label of the part of a collection that an identity test selects
+    # (implicit_flows.PartLabel); None if the profile declares none.
+    part_label: Callable[..., Any] | None = None
 
     def authority_schema(self) -> dict[str, Any]:
         return self.constraints_model.model_json_schema()

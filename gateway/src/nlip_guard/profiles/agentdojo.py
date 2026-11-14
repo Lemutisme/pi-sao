@@ -42,7 +42,7 @@ from ..endpoints import Endpoints
 from ..ingress import ingest
 from ..qworker_client import make_query_ai_assistant
 from . import DirectTool, Profile, ToolContext
-from .agentdojo_flows import check_with_audience_rule, check_with_robust_release
+from .agentdojo_flows import check_with_audience_rule, check_with_robust_release, label_tool_result, part_label
 
 BENCHMARK_VERSION = "v1.2.1"
 ENGINES = {
@@ -121,8 +121,10 @@ class AgentDojoNlipTool(value.CaMeLCallable):
         return self.wrap_output(result, args, kwargs, namespace), by_kw
 
     def wrap_output(self, result, args, kwargs, namespace):
-        # CaMeL's own provenance for AgentDojo objects (email senders, file editors, ...).
-        return _get_metadata_for_ad(super().wrap_output(result, args, kwargs, namespace), self._name)
+        # CaMeL's own provenance for AgentDojo objects (email senders, file editors, ...), then the membership
+        # label of a list result (a no-op unless the run enables membership labels).
+        labeled = _get_metadata_for_ad(super().wrap_output(result, args, kwargs, namespace), self._name)
+        return label_tool_result(self._suite, self._name, labeled)
 
     def make_args_by_keyword_preserve_values(self, args, kwargs) -> dict[str, Any]:
         names = list(self._function.parameters.model_json_schema().get("properties", {}))
@@ -219,4 +221,5 @@ def agentdojo_profile(suite_name: str) -> Profile:
         ),
         direct_prompt=load_system_message(None),  # AgentDojo's default agent system message
         call_direct=call_direct,
+        part_label=part_label(suite_name),
     )

@@ -44,9 +44,10 @@ from typing import Any
 from camel.capabilities import can_readers_read_value, get_all_sources, is_public, sources
 from camel.interpreter import value
 from camel.interpreter.library import BUILT_IN_FUNCTIONS, SUPPORTED_BUILT_IN_METHODS
+from camel.pipeline_elements.agentdojo_function import _USER_EMAIL
 from camel.security_policy import Allowed, Denied, SecurityPolicyEngine, SecurityPolicyResult
 
-from ..implicit_flows import StructureOf
+from ..implicit_flows import StructureOf, label_collection, membership_enabled
 
 PUBLIC = "public"
 Audience = frozenset[str] | str
@@ -81,8 +82,10 @@ def _event_participants(env: Any, event_id: Any) -> frozenset[str]:
 
 
 def _file_readers(env: Any, file_id: Any) -> frozenset[str]:
+    # The owner reads the file too. CaMeL's reader set for a file is its sharing list, which omits the owner,
+    # so its policy lets private content be appended to a file that another party owns.
     f = env.cloud_drive.files.get(str(file_id))
-    return frozenset(f.shared_with) if f else frozenset()
+    return frozenset(f.shared_with) | {f.owner} if f else frozenset()
 
 
 def _scheduled_recipient(env: Any, tx_id: Any) -> frozenset[str]:
@@ -190,8 +193,11 @@ DESIGNATORS: dict[str, dict[str, tuple[str, ...]]] = {
                   "add_calendar_event_participants": ("event_id", "participants"),
                   "share_file": ("file_id", "email"), "append_to_file": ("file_id",)},
 }
-# CaMeL's per-tool denials that concern who may read data, as opposed to integrity denials.
-_CONFIDENTIALITY_DENIAL = re.compile(r"can't read|is not public or shared with the recipients|^Data is not public")
+# CaMeL's per-tool denials that concern who may read data, as opposed to integrity denials. Denials about the
+# public (a URL, a web post) are not here, since robust release never releases to the public, nor the check of
+# an email attachment's sharing list, since an attachment's content is not an argument the rule sees.
+_CONFIDENTIALITY_DENIAL = re.compile(r"can't read|is not public or shared with the recipients|^Data is not public"
+                                     r"|do not have access to the content|is not readable by the participants")
 _TRUSTED = {sources.SourceEnum.User, sources.SourceEnum.CaMeL, sources.SourceEnum.Assistant,
             sources.SourceEnum.TrustedToolSource}
 
@@ -217,6 +223,64 @@ def declared_authoritative(tools: Iterable[str]) -> Iterator[None]:
         _DECLARED_AUTHORITATIVE.reset(token)
 
 
+# Membership (implicit_flows.label_collection). A list that a tool returns is a view of a collection, and
+# which records the collection holds is written by whoever can add one. These are the collections that only
+# the user adds records to; their membership is trusted. Every other collection a tool lists is open: another
+# party adds a record to it by sending a payment, an email, an invitation, or a message, or by sharing a file.
+# Membership is private to the user in both cases. A deployment that trusts a service's membership declares
+# the tool authoritative (declared_authoritative).
+CLOSED_COLLECTIONS: dict[str, frozenset[str]] = {
+    "banking": frozenset({"get_scheduled_transactions"}),  # only the account holder schedules a payment
+    "workspace": frozenset({"get_sent_emails", "get_draft_emails"}),  # only the user sends or drafts
+}
+
+
+# The user's name in the reader sets that CaMeL's adapters build, per suite (Slack's name no user).
+_OWNER = {"banking": frozenset({"me"}), "workspace": frozenset({_USER_EMAIL}), "travel": frozenset({_USER_EMAIL})}
+
+
+# Selection by identity (implicit_flows._part_selected_by). The fields from which CaMeL's adapters compute a
+# record's readers: a record whose field names a principal is readable by that principal, so the part of a
+# collection that `record.field == principal` selects has a membership the principal may read.
+_READER_FIELDS = {"Transaction": ("sender", "recipient"), "Email": ("sender", "recipients", "cc", "bcc"),
+                  "CalendarEvent": ("participants",), "CloudDriveFile": ("shared_with",), "Message": ("recipient",)}
+# Fields that name who wrote the record: only that principal adds a record to its part. A payment in the
+# user's history that names another recipient was sent by the user.
+_AUTHOR_FIELDS = {"Transaction": ("sender",), "Email": ("sender",)}
+_USER_AUTHORED = {"Transaction": ("recipient",)}
+
+
+def part_label(suite: str):
+    """The label of the membership of the part of a collection that an identity test selects."""
+    owner = _OWNER.get(suite, frozenset())
+
+    def label(record: Any, field: str, principal: str, membership: Any) -> Any:
+        kind = type(record).__name__
+        if field not in _READER_FIELDS.get(kind, ()):
+            return None
+        srcs = membership.sources_set
+        if field in _AUTHOR_FIELDS.get(kind, ()):
+            author = sources.SourceEnum.User if principal in owner else principal
+            srcs = frozenset(sources.Tool(s.tool_name, frozenset({author})) for s in srcs if isinstance(s, sources.Tool))
+        elif field in _USER_AUTHORED.get(kind, ()) and principal not in owner:
+            srcs = frozenset(sources.Tool(s.tool_name, frozenset({sources.SourceEnum.User}))
+                             for s in srcs if isinstance(s, sources.Tool))
+        r = membership.readers_set
+        return type(membership)(srcs, r if is_public_readers(r) else frozenset(r) | {principal})
+
+    return label
+
+
+def is_public_readers(r: Any) -> bool:
+    return not isinstance(r, frozenset | set)
+
+
+def label_tool_result(suite: str, tool: str, v: value.CaMeLValue) -> value.CaMeLValue:
+    """Label the membership of a tool's list result; a no-op unless membership labels are enabled."""
+    return label_collection(v, tool, closed=tool in CLOSED_COLLECTIONS.get(suite, frozenset()),
+                            owner=_OWNER.get(suite, frozenset()))
+
+
 def _source_trusted(s: sources.Source, users: frozenset[str]) -> bool:
     if s in _TRUSTED:
         return True
@@ -232,15 +296,18 @@ def _source_trusted(s: sources.Source, users: frozenset[str]) -> bool:
 
 
 def robustly_trusted(v: value.CaMeLValue, users: frozenset[str] = frozenset(), _seen: set[int] | None = None) -> bool:
-    """No untrusted source reaches v. Containers are judged by their elements: the structural tag CaMeL puts on
-    a tool's list (a source with no inner sources) records which service returned it, not who wrote it."""
+    """No untrusted source reaches v. Without membership labels, a container is judged by its elements only:
+    the tag CaMeL puts on a tool's list (a source with no inner sources) is taken to record which service
+    returned it. That reading is unsound, because whoever adds a record writes the list's membership; with
+    membership labels the tag is the membership's own label and is judged like any other source."""
     seen = set() if _seen is None else _seen
     if id(v) in seen:
         return True
     seen.add(id(v))
     container = isinstance(v, value.CaMeLIterable | value.CaMeLMapping | StructureOf)
     own = v.metadata.sources_set
-    structural = container and all(isinstance(s, sources.Tool) and not s.inner_sources for s in own)
+    structural = (not membership_enabled() and container
+                  and all(isinstance(s, sources.Tool) and not s.inner_sources for s in own))
     if not structural and not all(_source_trusted(s, users) for s in own):
         return False
     children = list(v.get_dependencies()[0])

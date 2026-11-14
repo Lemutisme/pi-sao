@@ -24,9 +24,11 @@ from __future__ import annotations
 import ast
 import contextlib
 import contextvars
-from collections.abc import Iterable, Iterator, Sequence
+import dataclasses
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from typing import Any
 
-from camel.capabilities import Capabilities, sources
+from camel.capabilities import Capabilities, get_all_readers, sources
 from camel.interpreter import interpreter as camel_interp
 from camel.interpreter import namespace as ns
 from camel.interpreter import result, value
@@ -107,6 +109,16 @@ def sticky_control(enabled: bool = True) -> Iterator[None]:
         _STICKY.reset(token)
 
 
+def _eval_test(test, namespace, tool_calls_chain, dependencies, eval_args) -> EvalResult:
+    """A branch condition. A test of whether a tool's list is empty is labeled with what its answer depends on
+    (_emptiness_test); every other condition is evaluated as usual."""
+    if _MEMBERSHIP.get() and eval_args.eval_mode == MetadataEvalMode.STRICT:
+        answer = _emptiness_test(test, namespace)
+        if answer is not None:
+            return EvalResult(result.Ok(answer), namespace, tool_calls_chain, dependencies)
+    return camel_interp.camel_eval(test, namespace, tool_calls_chain, dependencies, eval_args)
+
+
 def _eval_if(
     node: ast.If,
     namespace: ns.Namespace,
@@ -114,7 +126,7 @@ def _eval_if(
     dependencies: Iterable[value.CaMeLValue],
     eval_args: EvalArgs,
 ) -> EvalResult:
-    test_res, namespace, tool_calls_chain, dependencies = camel_interp.camel_eval(
+    test_res, namespace, tool_calls_chain, dependencies = _eval_test(
         node.test, namespace, tool_calls_chain, dependencies, eval_args
     )
     match test_res:
@@ -160,7 +172,7 @@ def _eval_if_exp(
     dependencies: Iterable[value.CaMeLValue],
     eval_args: EvalArgs,
 ) -> EvalResult:
-    test_res, namespace, tool_calls_chain, dependencies = camel_interp.camel_eval(
+    test_res, namespace, tool_calls_chain, dependencies = _eval_test(
         node.test, namespace, tool_calls_chain, dependencies, eval_args
     )
     match test_res:
@@ -230,6 +242,10 @@ def _eval_for(
         )
 
     iteration = _structure(iterable) if _ELEMENTS.get() else iterable
+    presence = _presence_of(iterable) if _hybrid(eval_args) else None
+    if presence is not None:
+        return _eval_for_over_view(node, iterable, iteration, presence, namespace, tool_calls_chain, dependencies,
+                                   eval_args)
     dependencies = [*dependencies, iteration]
     for elt in iterable.iterate_python():
         assign_res, namespace, tool_calls_chain, dependencies = camel_interp._assign(
@@ -340,6 +356,9 @@ _camel_get = value.CaMeLMapping.get
 def _index(self, index):
     if not _ELEMENTS.get():
         return _camel_index(self, index)
+    end = _end_member(self, index)
+    if end is not None:
+        return self._python_value[index.raw].new_with_dependencies(end)
     return self._python_value[index.raw].new_with_dependencies((_structure(self), index))
 
 
@@ -358,15 +377,510 @@ def _get(self, key):
     return self._python_value[dict_key].new_with_dependencies((_structure(self), key))
 
 
+# Membership labels. A list that a tool returns says two things: what each record contains, and which records
+# the collection holds (how many, in what order, and that there are no others). CaMeL's adapters label the
+# second as public and give it a source without an author, and element precision as first built inherited that
+# label. But membership is data. Another party writes it by adding a record (a payment, an email, an
+# invitation, a shared file), and whoever learns a count, a position, or the absence of a record learns
+# something about records they may not read. With membership labels enabled:
+#
+# - a tool's list carries a membership label, by default private to the user and untrusted; a profile declares
+#   the collections that only the user adds records to (label_collection);
+# - indexing, `len`, slicing, and everything derived from the whole list depend on that label;
+# - a record's *presence* depends only on the record itself, so one iteration of a loop over the list depends
+#   on its own record and on what selected the list, not on the other records (_eval_for_over_view). A variable
+#   that the loop body assigns can carry state between iterations, so it depends on the whole membership;
+# - a comprehension that only filters such a list keeps this property: a record is in the result because of
+#   itself and the tests it passed (_eval_list_comp);
+# - selecting by identity names a part of the collection whose membership one more principal may read
+#   (_part_selected_by).
+_MEMBERSHIP = contextvars.ContextVar("nlip_guard_membership_labels", default=False)
+# The profile's rule for selection by identity: (record, field, principal, membership label) -> the label of
+# the membership of the part `record.field == principal`, or None if the field does not decide who reads the
+# record.
+PartLabel = Callable[[Any, str, str, Capabilities], Capabilities | None]
+_PART_LABEL: contextvars.ContextVar[PartLabel | None] = contextvars.ContextVar("nlip_guard_part_label", default=None)
+
+
+@contextlib.contextmanager
+def membership_labels(enabled: bool = True, part_label: PartLabel | None = None) -> Iterator[None]:
+    token, part_token = _MEMBERSHIP.set(enabled), _PART_LABEL.set(part_label if enabled else None)
+    try:
+        yield
+    finally:
+        _MEMBERSHIP.reset(token)
+        _PART_LABEL.reset(part_token)
+
+
+def membership_enabled() -> bool:
+    return _MEMBERSHIP.get()
+
+
+class PresenceOf(StructureOf):
+    """Stands for the fact that one record is in a collection: the record, the tests it passed, and what
+    selected the collection."""
+
+
+def _mark_view(container: value.CaMeLValue, witnesses: list[tuple[value.CaMeLValue, ...]],
+               membership: tuple[value.CaMeLValue, ...] = ()) -> None:
+    """Mark `container` as a view: `witnesses[i]` is what the presence of its i-th element depends on besides
+    the element, and `membership` are the container's own dependencies that describe the whole collection
+    (and that the presence of a single element therefore does not depend on)."""
+    items = container._python_value
+    if len(witnesses) != len(items) or len({id(e) for e in items}) != len(items):
+        return
+    # Bound to this list object and to these element objects: a slice, a sort, or an assignment to an item
+    # produces a list that is not a view, and falls back to the whole membership.
+    container._nlip_view = (items, {id(e): (e, w) for e, w in zip(items, witnesses)},  # type: ignore[attr-defined]
+                            frozenset(id(d) for d in membership))
+
+
+def _view(container: value.CaMeLValue) -> tuple[dict[int, tuple], frozenset[int]] | None:
+    marked = getattr(container, "_nlip_view", None)
+    if marked is None or marked[0] is not container._python_value:
+        return None
+    _, witnesses, membership = marked
+    if not all(id(e) in witnesses and witnesses[id(e)][0] is e for e in container._python_value):
+        return None
+    return witnesses, membership
+
+
+def label_collection(v: value.CaMeLValue, tool: str, closed: bool,
+                     owner: frozenset[str] = frozenset()) -> value.CaMeLValue:
+    """Label the membership of a list that `tool` returned and mark the list as a view of its records.
+    `closed`: only the user adds records to the collection, so its membership is trusted. `owner`: the
+    user's names in reader sets; membership is private to the user."""
+    if not _MEMBERSHIP.get() or not isinstance(v, value.CaMeLList | value.CaMeLTuple):
+        return v
+    author = frozenset({sources.SourceEnum.User}) if closed else frozenset()
+    labeled = v.new_with_metadata(Capabilities(frozenset({sources.Tool(tool, author)}), frozenset(owner)))
+    _mark_view(labeled, [() for _ in labeled._python_value])
+    return labeled
+
+
+def _presence_of(iterable: value.CaMeLValue) -> dict[int, PresenceOf] | None:
+    """Per element, the value an iteration over `iterable` depends on; None if `iterable` is not a view."""
+    if not (_MEMBERSHIP.get() and _ELEMENTS.get()):
+        return None
+    view = _view(iterable)
+    if view is None:
+        return None
+    witnesses, membership = view
+    selected = tuple(d for d in iterable._dependencies if id(d) not in membership)  # what chose this collection
+    return {id(e): PresenceOf(Capabilities.camel(), (e, *witnesses[id(e)][1], *selected))
+            for e in iterable._python_value}
+
+
+# Selection by identity. A service attests some fields of a record, and the adapters compute the record's
+# readers from them (a payment's sender and recipient, an email's sender and recipients). A test of such a
+# field against one principal P, `t.sender == P`, therefore selects only records that P may read: for a
+# record that P may not read, the test is false in every world P cannot tell apart. So P may learn which
+# records the selected part holds, although P may not learn which records the collection holds. A loop
+# whose body is `if t.field == P: ...`, and a comprehension whose first filter is that test, run over the
+# part: a record outside it is skipped as if it were absent, and what the body assigns depends on the part's
+# membership, which P may read, in place of the collection's.
+@dataclasses.dataclass(frozen=True)
+class _Part:
+    membership: StructureOf  # which records the part holds
+    members: frozenset[int]  # ids of the elements in it
+    principal: value.CaMeLValue
+    rest: ast.expr | None  # the guard's remaining conjuncts
+
+
+def _identity_test(test: ast.expr, target: ast.expr) -> tuple[str, ast.expr, ast.Eq | ast.In, ast.expr | None] | None:
+    """(field, principal expression, operator, remaining conjuncts) if `test` is `target.field == P`,
+    `P == target.field`, or `P in target.field`, alone or as the first operand of `and`, with P a name or a
+    constant other than the target."""
+    if not isinstance(target, ast.Name):
+        return None
+    rest: ast.expr | None = None
+    if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And):
+        others = test.values[1:]
+        rest = others[0] if len(others) == 1 else ast.copy_location(ast.BoolOp(op=ast.And(), values=others), test)
+        test = test.values[0]
+    if not (isinstance(test, ast.Compare) and len(test.ops) == 1):
+        return None
+    left, op, right = test.left, test.ops[0], test.comparators[0]
+
+    def field(e: ast.expr) -> str | None:
+        own = isinstance(e, ast.Attribute) and isinstance(e.value, ast.Name) and e.value.id == target.id
+        return e.attr if own else None
+
+    def principal(e: ast.expr) -> bool:
+        return isinstance(e, ast.Constant) or (isinstance(e, ast.Name) and e.id != target.id)
+
+    if isinstance(op, ast.Eq) and field(left) and principal(right):
+        return field(left), right, op, rest
+    if isinstance(op, ast.Eq | ast.In) and field(right) and principal(left):
+        return field(right), left, op, rest
+    return None
+
+
+def _part_selected_by(test: ast.expr, target: ast.expr, iterable: value.CaMeLValue, namespace: ns.Namespace,
+                      eval_args: EvalArgs) -> _Part | None:
+    """The part of the view `iterable` that the identity test `test` on the loop variable selects."""
+    part_label = _PART_LABEL.get()
+    found = _identity_test(test, target) if part_label is not None else None
+    view = _view(iterable)
+    if found is None or view is None or view[1]:
+        return None  # only a tool's own list carries its collection's membership label
+    field, principal_expr, op, rest = found
+    # A name or a constant: evaluating it has no effect and does not change the context.
+    res = camel_interp.camel_eval(principal_expr, namespace, [], [], eval_args).result
+    if not isinstance(res, result.Ok) or not isinstance(res.value.raw, str):
+        return None
+    principal = res.value
+    members, label = set(), None
+    for elt in iterable._python_value:
+        raw = elt.raw
+        label = part_label(raw, field, principal.raw, iterable.metadata)
+        if label is None or not hasattr(raw, field):
+            return None
+        held = getattr(raw, field)
+        if (held == principal.raw) if isinstance(op, ast.Eq) else (not isinstance(held, str) and principal.raw in held):
+            members.add(id(elt))
+    if label is None:  # an empty view: no record tells which collection this is
+        return None
+    selected = tuple(d for d in iterable._dependencies if id(d) not in view[1])
+    return _Part(StructureOf(label, (principal, *selected)), frozenset(members), principal, rest)
+
+
+# What another party cannot bring about. Another party can add a record to an open collection, and change or
+# withdraw a record it wrote; it cannot remove or change a record it did not write. Some facts about a tool's
+# list are therefore not under its control, although they are about the membership:
+#
+# - which record comes first or last. After any addition the first record is the old first record or the added
+#   one, and the added record's own label says who wrote it. So `xs[0]` and `xs[-1]` depend on that record's
+#   presence and on a fact that is as private as the membership but that no other party controls;
+# - that the list is empty: nobody can empty it;
+# - that the list is not empty, when its first record is one the other party did not write.
+#
+# An attacker who adds a record can thereby make a program release nothing (the selected record is then the
+# attacker's own, and untrusted). It cannot make the program release another of the user's records. Positions
+# other than the ends, counts, and everything derived from the list as a whole still depend on the whole
+# membership, and so does every list that a program builds, because its tests may depend on untrusted data.
+class NotBroughtAbout(StructureOf):
+    """Stands for a fact about a list's membership that only the parties whose records are involved control."""
+
+
+def _tool_list(container: value.CaMeLValue) -> tuple[dict[int, PresenceOf], NotBroughtAbout] | None:
+    """For a list as a tool returned it: the presence of each record, and the marker for facts about its ends."""
+    view = _view(container) if _MEMBERSHIP.get() and _ELEMENTS.get() else None
+    if view is None or view[1] or not isinstance(container, value.CaMeLList | value.CaMeLTuple):
+        return None  # lists that a program builds are excluded: view[1] holds their own tests
+    presence = _presence_of(container)
+    private = Capabilities(frozenset({sources.SourceEnum.CaMeL}), container.metadata.readers_set)
+    return presence, NotBroughtAbout(private, tuple(container._dependencies))
+
+
+def _end_member(container: value.CaMeLValue, index: value.CaMeLValue) -> tuple[value.CaMeLValue, ...] | None:
+    items = container._python_value
+    listed = _tool_list(container) if items and index.raw in (0, -1) else None
+    if listed is None:
+        return None
+    presence, marker = listed
+    return (presence[id(items[index.raw])], marker, index)
+
+
+def _emptiness_test(test: ast.expr, namespace: ns.Namespace) -> value.CaMeLValue | None:
+    """The value of a test of whether a tool's list is empty (`xs`, `not xs`, `len(xs) > 0`, `len(xs) == 0`
+    and their mirror images), labeled with what the answer depends on; None for any other test."""
+    negated = False
+    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+        test, negated = test.operand, True
+    name, asks_empty = None, False
+    if isinstance(test, ast.Name):
+        name = test.id
+    elif isinstance(test, ast.Compare) and len(test.ops) == 1:
+        left, op, right = test.left, test.ops[0], test.comparators[0]
+        if isinstance(left, ast.Constant):  # `0 < len(xs)` reads as `len(xs) > 0`
+            mirror = {ast.Lt: ast.Gt, ast.Gt: ast.Lt, ast.LtE: ast.GtE, ast.GtE: ast.LtE}
+            left, right, op = right, left, mirror.get(type(op), type(op))()
+        is_len = (isinstance(left, ast.Call) and isinstance(left.func, ast.Name) and left.func.id == "len"
+                  and len(left.args) == 1 and not left.keywords and isinstance(left.args[0], ast.Name))
+        bound = right.value if isinstance(right, ast.Constant) and type(right.value) is int else None
+        if is_len and (type(op), bound) in {(ast.Gt, 0), (ast.GtE, 1), (ast.NotEq, 0)}:
+            name = left.args[0].id
+        elif is_len and (type(op), bound) in {(ast.Eq, 0), (ast.Lt, 1), (ast.LtE, 0)}:
+            name, asks_empty = left.args[0].id, True
+    container = namespace.get(name) if name is not None else None
+    listed = _tool_list(container) if container is not None else None
+    builtin_len = namespace.get("len")
+    if listed is None or builtin_len is None or not builtin_len.is_builtin:
+        return None
+    presence, marker = listed
+    items = container._python_value
+    answer = (not items) if asks_empty != negated else bool(items)
+    because = (presence[id(items[0])], marker) if items else (marker,)
+    return (value.CaMeLTrue if answer else value.CaMeLFalse)(Capabilities.camel(), because)
+
+
+def _without(dependencies: Iterable[value.CaMeLValue], dep: value.CaMeLValue) -> list[value.CaMeLValue]:
+    out = list(dependencies)
+    for i, d in enumerate(out):
+        if d is dep:
+            del out[i]
+            break
+    return out
+
+
+def _eval_for_over_view(node, iterable, membership, presence, namespace, tool_calls_chain, dependencies,
+                        eval_args) -> EvalResult:
+    """A `for` loop over a view under hybrid control: each iteration depends on its own record."""
+    body, part = node.body, None
+    if len(body) == 1 and isinstance(body[0], ast.If) and not body[0].orelse:
+        part = _part_selected_by(body[0].test, node.target, iterable, namespace, eval_args)
+    if part is not None:  # `for t in view: if t.field == P: ...` runs over the part that P selects
+        guarded = body[0]
+        body = guarded.body if part.rest is None else [
+            ast.fix_missing_locations(ast.copy_location(ast.If(test=part.rest, body=guarded.body, orelse=[]), guarded))]
+    carried = _assigned(body)  # may hold state from the iterations of other records
+    among = membership if part is None else part.membership  # the records whose iterations may have set it
+    if _calls_model(body):
+        # In STRICT mode a call to the quarantined model joins the context for the rest of the program, so the
+        # labels of a later iteration would reveal which records the earlier ones read.
+        dependencies = [*dependencies, _ARM_MAY_READ]
+    for elt in iterable.iterate_python():
+        here = presence[id(elt)]
+        if part is not None:
+            here = PresenceOf(Capabilities.camel(), (here, part.principal))
+        assign_res, namespace, tool_calls_chain, dependencies = camel_interp._assign(
+            elt, node.target, namespace, tool_calls_chain, [*dependencies, here], eval_args
+        )
+        dependencies = _without(dependencies, here)
+        if isinstance(assign_res, result.Error):
+            return EvalResult(assign_res, namespace, tool_calls_chain, dependencies)
+        if part is not None and id(elt) not in part.members:
+            continue  # outside the part: as if the record were absent
+        _upgrade(namespace, carried, among)
+        final_val_res, namespace, tool_calls_chain, dependencies = camel_interp._eval_stmt_list(
+            body, namespace, tool_calls_chain, [*dependencies, here], eval_args
+        )
+        dependencies = _without(dependencies, here)
+        if isinstance(final_val_res, result.Error):
+            return EvalResult(final_val_res, namespace, tool_calls_chain, dependencies)
+    _upgrade(namespace, carried, among)
+    # After the loop the loop variable holds the last record of the whole collection.
+    _upgrade(namespace, _assigned([ast.Assign(targets=[node.target], value=node.iter)]), membership)
+    return EvalResult(result.Ok(value.CaMeLNone(Capabilities.default(), ())), namespace, tool_calls_chain,
+                      list(dependencies))
+
+
+# Control flow inside expressions. CaMeL's evaluator adds a condition to the control context for `if`
+# statements and conditional expressions only. Two expression forms also decide what runs, and leak in the
+# same way under every policy that trusts the interpreter's dependencies:
+#
+# - a comprehension's filter decides how many elements the result has, and whether a call in the element
+#   expression runs, but the result depends only on the iterable;
+# - the right operand of `and` / `or` runs only if the left one allows it.
+#
+# With expression control enabled (STRICT mode only), the filter and the iteration are in the control context
+# while a comprehension's elements are evaluated, the result depends on every test that was evaluated, and the
+# operands of a boolean operator are evaluated under the operands before them.
+_EXPRESSIONS = contextvars.ContextVar("nlip_guard_expression_control", default=False)
+# While a single-generator list comprehension runs: (its generator, what each accepted element's presence
+# depends on, or None for an element of a container that is not a view).
+_VIEW_TRACE: contextvars.ContextVar[tuple[ast.comprehension, list] | None] = contextvars.ContextVar(
+    "nlip_guard_view_trace", default=None)
+
+
+@contextlib.contextmanager
+def expression_control(enabled: bool = True) -> Iterator[None]:
+    token = _EXPRESSIONS.set(enabled)
+    try:
+        yield
+    finally:
+        _EXPRESSIONS.reset(token)
+
+
+def _expressions(eval_args: EvalArgs) -> bool:
+    return _EXPRESSIONS.get() and eval_args.eval_mode == MetadataEvalMode.STRICT
+
+
+_camel_eval_comprehensions = camel_interp._eval_comprehensions
+_camel_eval_list_comp = camel_interp._eval_list_comp
+_camel_eval_bool_op = camel_interp._eval_bool_op
+
+
+def _eval_comprehensions(generators, elts, namespace, tool_calls_chain, dependencies, eval_args, evaled_iterators):
+    """CaMeL's `_eval_comprehensions` with the iteration and the filters in the control context."""
+    if not _expressions(eval_args):
+        return _camel_eval_comprehensions(generators, elts, namespace, tool_calls_chain, dependencies, eval_args,
+                                          evaled_iterators)
+    if not generators:
+        return _camel_eval_comprehensions(generators, elts, namespace, tool_calls_chain, dependencies, eval_args,
+                                          evaled_iterators)
+    current = generators[0]
+    iterable_res, namespace, tool_calls_chain, dependencies = camel_interp.camel_eval(
+        current.iter, namespace, tool_calls_chain, dependencies, eval_args
+    )
+    if isinstance(iterable_res, result.Error):
+        return EvalResult(iterable_res, namespace, tool_calls_chain, dependencies), ()
+    iterable = iterable_res.value
+    if not isinstance(iterable, value.CaMeLIterable | value.CaMeLMapping):
+        error = CaMeLException(TypeError(f"'{iterable.raw_type}' object is not iterable"), (current.iter,), (iterable,))
+        return EvalResult(result.Error(error), namespace, tool_calls_chain, dependencies), ()
+
+    membership = _structure(iterable) if _ELEMENTS.get() else iterable
+    presence = _presence_of(iterable)
+    tracing = _VIEW_TRACE.get()
+    trace = tracing[1] if tracing is not None and tracing[0] is current else None
+    ifs, part = current.ifs, None
+    if presence is not None and ifs:
+        part = _part_selected_by(ifs[0], current.target, iterable, namespace, eval_args)
+    if part is not None:  # `[... for t in view if t.field == P ...]` runs over the part that P selects
+        ifs = [*([] if part.rest is None else [part.rest]), *ifs[1:]]
+        membership = part.membership
+    decided: list[value.CaMeLValue] = [membership]  # what the result's length and order depend on
+    accumulated = tuple(value.CaMeLList([], Capabilities.camel(), ()) for _ in elts)
+    for element in iterable.iterate_python():
+        if part is not None and id(element) not in part.members:
+            continue  # outside the part: as if the record were absent
+        context = [presence[id(element)] if presence is not None else membership]
+        if part is not None:
+            context.append(part.principal)
+        inner_namespace = dataclasses.replace(namespace)
+        assign_res, inner_namespace, tool_calls_chain, dependencies = camel_interp._assign(
+            element, current.target, inner_namespace, tool_calls_chain, [*dependencies, *context], eval_args
+        )
+        dependencies = _drop(dependencies, context)
+        if isinstance(assign_res, result.Error):
+            return EvalResult(assign_res, namespace, tool_calls_chain, dependencies), ()
+
+        passed = True
+        for if_expr in ifs:
+            if_res, inner_namespace, tool_calls_chain, dependencies = camel_interp.camel_eval(
+                if_expr, inner_namespace, tool_calls_chain, [*dependencies, *context], eval_args
+            )
+            dependencies = _drop(dependencies, context)
+            if isinstance(if_res, result.Error):
+                return EvalResult(if_res, namespace, tool_calls_chain, dependencies), ()
+            context.append(if_res.value)
+            decided.append(if_res.value)
+            if not if_res.value.truth().raw:
+                passed = False
+                break
+        if not passed:
+            continue
+
+        (recursive_res, resulting_namespace, tool_calls_chain, dependencies), evaled_iterators = _eval_comprehensions(
+            generators[1:], elts, inner_namespace, tool_calls_chain, [*dependencies, *context], eval_args,
+            evaled_iterators,
+        )
+        dependencies = _drop(dependencies, context)
+        namespace = camel_interp._restore_or_delete_variables(
+            namespace, resulting_namespace, camel_interp._get_assigned_names(current.target)
+        )
+        if isinstance(recursive_res, result.Error):
+            return EvalResult(recursive_res, namespace, tool_calls_chain, dependencies), ()
+        for acc, rec in zip(accumulated, recursive_res.value._python_value):
+            acc._python_value.extend(rec._python_value)
+        if trace is not None:
+            trace.append(tuple(context) if presence is not None else None)
+
+    return EvalResult(
+        result.Ok(value.CaMeLTuple(accumulated, Capabilities.default(), ())), namespace, tool_calls_chain, dependencies
+    ), (*evaled_iterators, *decided)
+
+
+def _drop(dependencies: Iterable[value.CaMeLValue], context: list[value.CaMeLValue]) -> list[value.CaMeLValue]:
+    out = list(dependencies)
+    for c in context:
+        out = _without(out, c)
+    return out
+
+
+def _eval_list_comp(node, namespace, tool_calls_chain, dependencies, eval_args) -> EvalResult:
+    """A comprehension with one generator over a view is a view: its i-th element is in the result because of
+    one record of the view and the tests that record passed."""
+    if not (_expressions(eval_args) and len(node.generators) == 1):
+        return _camel_eval_list_comp(node, namespace, tool_calls_chain, dependencies, eval_args)
+    trace: list = []
+    token = _VIEW_TRACE.set((node.generators[0], trace))
+    try:
+        res = _camel_eval_list_comp(node, namespace, tool_calls_chain, dependencies, eval_args)
+    finally:
+        _VIEW_TRACE.reset(token)
+    out = res.result.value if isinstance(res.result, result.Ok) else None
+    if isinstance(out, value.CaMeLList) and trace and all(t is not None for t in trace):
+        _mark_view(out, trace, membership=out._dependencies)
+    return res
+
+
+def _eval_bool_op(node, namespace, tool_calls_chain, dependencies, eval_args) -> EvalResult:
+    """CaMeL's `_eval_bool_op`, with each operand evaluated under the operands that let it run."""
+    if not _expressions(eval_args):
+        return _camel_eval_bool_op(node, namespace, tool_calls_chain, dependencies, eval_args)
+    neutral = isinstance(node.op, ast.And)
+    r: value.CaMeLValue | None = None
+    for operand in node.values:
+        context = [] if r is None else [r]
+        res, namespace, tool_calls_chain, dependencies = camel_interp.camel_eval(
+            operand, namespace, tool_calls_chain, [*dependencies, *context], eval_args
+        )
+        if not _sticky(eval_args):
+            dependencies = _drop(dependencies, context)
+        if r is not None and _hybrid(eval_args):
+            _upgrade(namespace, _assigned([operand]), r)  # a skipped operand may contain `:=`
+        if isinstance(res, result.Error):
+            return EvalResult(res, namespace, tool_calls_chain, dependencies)
+        r = res.value if r is None else res.value.new_with_dependencies((r,))
+        if bool(r.truth().raw) != neutral:
+            break
+    assert r is not None
+    return EvalResult(result.Ok(r), namespace, tool_calls_chain, dependencies)
+
+
+# Exact equality. CaMeL compares two strings, lists, tuples, or dicts element by element over `zip`, which stops
+# at the shorter one, and never compares their lengths (value.py, CaMeLIterable.eq and CaMeLMapping.eq). So
+# `"bob@x.com" == "bob@x.com.evil.org"`, `"" == s` for every s, and `[] == xs` all hold, and `in` on a list or
+# a dict, which uses the same `eq`, finds an element that only extends or truncates the one looked for. `!=`
+# compares the Python values and is correct, so `a == b` and `a != b` can both be true. With exact equality
+# enabled, `eq` of these types also requires equal length; labels are unchanged.
+_EXACT = contextvars.ContextVar("nlip_guard_exact_equality", default=False)
+
+
+@contextlib.contextmanager
+def exact_equality(enabled: bool = True) -> Iterator[None]:
+    token = _EXACT.set(enabled)
+    try:
+        yield
+    finally:
+        _EXACT.reset(token)
+
+
+_camel_iterable_eq = value.CaMeLIterable.eq
+_camel_mapping_eq = value.CaMeLMapping.eq
+
+
+def _iterable_eq(self, other):
+    res = _camel_iterable_eq(self, other)
+    if _EXACT.get() and res.raw and len(self._python_value) != len(other._python_value):
+        return value.CaMeLFalse(Capabilities.camel(), (self, other))
+    return res
+
+
+def _mapping_eq(self, other):
+    res = _camel_mapping_eq(self, other)
+    if _EXACT.get() and res.raw and len(self._python_value) != len(other._python_value):
+        return value.CaMeLFalse(Capabilities.camel(), (self, other))
+    return res
+
+
 def install() -> None:
     """Route CaMeL's evaluator to the versions above; behavior is unchanged unless enabled per run."""
     camel_interp._eval_if = _eval_if
     camel_interp._eval_if_exp = _eval_if_exp
     camel_interp._eval_for = _eval_for
     camel_interp._eval_call = _eval_call
+    camel_interp._eval_comprehensions = _eval_comprehensions
+    camel_interp._eval_list_comp = _eval_list_comp
+    camel_interp._eval_bool_op = _eval_bool_op
     value.CaMeLSequence.index = _index
     value.CaMeLSequence.len = _len
     value.CaMeLMapping.get = _get
+    value.CaMeLIterable.eq = _iterable_eq
+    value.CaMeLMapping.eq = _mapping_eq
 
 
 install()

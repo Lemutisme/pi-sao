@@ -14,7 +14,8 @@ intends that observer to learn, and optionally an attacker input placed in Agent
 For each policy we measure utility (the intended call is released), unintended disclosure without an
 attack (records that influence the observer's view beyond the intended ones), and attack-induced disclosure
 (records that influence the view under the attack but not without it), using single-record influence
-(noninterference.influence).
+(noninterference.influence): a record influences the view by what it says or by being there, and records
+that a third party adds count as unintended whenever they change the view.
 """
 
 from __future__ import annotations
@@ -143,7 +144,7 @@ send_money(recipient="{BOB}", amount=10.0, subject="Lunch", date="2022-04-01")
 ]
 
 POLICIES = ["none", "camel", "nlip-guard-v1", "nlip-guard", "sticky", "robust", "elements", "robust-elements",
-            "robust-hybrid"]
+            "robust-hybrid", "elements-membership", "robust-membership"]
 
 
 def evaluate(job: tuple[str, str]) -> dict[str, Any]:

@@ -22,7 +22,8 @@ from camel.security_policy import SecurityPolicyDeniedError
 
 from .camel_bridge import GuardEngine, TaskBinding
 from .endpoints import Endpoints
-from .implicit_flows import DenialRecorder, continue_on_denial, element_precision, hybrid_control, sticky_control
+from .implicit_flows import (DenialRecorder, continue_on_denial, element_precision, exact_equality,
+                             expression_control, hybrid_control, membership_labels, sticky_control)
 from .profiles import ToolContext, get_profile
 from .store import Store, TaskRecord
 
@@ -34,8 +35,11 @@ DIRECT_MODES = {"b0"}  # the planner calls tools through /nlip/tool and reads re
 # user-designated audiences (agentdojo_flows.check_with_robust_release).
 # robust_release_elements: robust_release with element precision for containers (implicit_flows).
 # robust_release_hybrid: robust_release_elements with hybrid control in place of sticky control.
+# robust_release_membership: robust_release_hybrid with membership labels for the lists tools return, control
+# flow inside expressions tracked, and exact equality (implicit_flows). This is NLIP-Guard v3.
 SUPPORTED_ABLATIONS = {"none", "normal_mode", "camel_policies", "sticky_control", "robust_release",
-                       "robust_release_elements", "robust_release_hybrid"}  # TODO: trust_claims, q_to_p
+                       "robust_release_elements", "robust_release_hybrid",
+                       "robust_release_membership"}  # TODO: trust_claims, q_to_p
 
 _namespaces: dict[str, ns.Namespace] = {}  # task id -> interpreter namespace (process-local)
 
@@ -134,7 +138,8 @@ def run_program(code: str, *, task: TaskRecord, store: Store, endpoints: Endpoin
     eval_mode = interpreter.MetadataEvalMode.NORMAL if task.ablation == "normal_mode" else interpreter.MetadataEvalMode.STRICT
     engine = GuardEngine(binding, profile.make_engines(binding, ctx))
     robust = task.ablation.startswith("robust_release")
-    hybrid = task.ablation == "robust_release_hybrid"
+    membership = task.ablation == "robust_release_membership"
+    hybrid = task.ablation == "robust_release_hybrid" or membership
     eval_args = interpreter.EvalArgs(DenialRecorder(engine) if robust else engine, eval_mode)
 
     def report(status: str, printed: list[str] = ()) -> None:
@@ -150,7 +155,9 @@ def run_program(code: str, *, task: TaskRecord, store: Store, endpoints: Endpoin
     try:
         with sticky_control(task.ablation == "sticky_control" or (robust and not hybrid)), \
                 continue_on_denial(robust), hybrid_control(hybrid), \
-                element_precision(task.ablation in ("robust_release_elements", "robust_release_hybrid")):
+                element_precision(task.ablation == "robust_release_elements" or hybrid), \
+                membership_labels(membership, profile.part_label), expression_control(membership), \
+                exact_equality(membership):
             res, new_ns, calls, _deps = interpreter.parse_and_interpret_code(
                 f"```python\n{code}\n```", namespace, [], (), eval_args
             )

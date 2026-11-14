@@ -12,7 +12,7 @@ research log is `docs/research-directions.md` (sections 1–15); the design is i
 | What | Location | State |
 |---|---|---|
 | Code | `github.com/Lemutisme/pi-sao` (private) | Branch `ni-oracle` holds all current work (this commit). `main` stops at the v2 design notes (`f2490a4`) and has not been merged. |
-| Paper | `github.com/Lemutisme/-CS598SAO-Project`, branch `ni-oracle-story` (`4000891`, pushed) | Draft *What Planner Isolation Leaves Open: Robust Release for By-Design Agent Defenses*, 16 pages (the last is references), with the compiled `sigconf.pdf`. The code repository ignores `paper/`, so clone it into `pi-sao/paper/`. The main file is `sigconf.tex`. `NLIP_Guard_Midterm.tex` is the frozen midterm and no longer compiles against the current `contents/`. |
+| Paper | `github.com/Lemutisme/-CS598SAO-Project`, branch `main` (push there directly; `ni-oracle-story` is merged and no longer used) | Draft *What Planner Isolation Leaves Open: Robust Release for By-Design Agent Defenses*, in two builds from one source (§4.2): `sigconf.tex`, the ACM course report with authors (19 pages), and `usenix.tex`, the anonymous USENIX Security '27 submission (13-page body, then Ethics, Open Science, references, and the moved material). Both PDFs are committed. The code repository ignores `paper/`, so clone it into `pi-sao/paper/`. `NLIP_Guard_Midterm.tex` is the frozen midterm and no longer compiles against the current `contents/`. |
 | Raw results | Release `results-2026-11-05` on `Lemutisme/pi-sao`, asset `pi-sao-results-2026-11-05.tar.zst` (6.2 MB, sha256 `58464e0e…8f090c1`) | Unpacks to `results/` (ignored by git). Contents are listed in §1.1. |
 | Work server | `ssh genoa` (huan-genoa-server, 128 cores, 247 GB RAM), `~/Projects/pi-sao` | Ready since 2026-11-05: both repos cloned over SSH as Lemutisme, `results/` copied, `.venv` (Python 3.14.4) and npm dependencies installed, key in `~/.config/nlip-guard/env`. 114 tests pass, and an end-to-end smoke run (B0, v2, final v3) succeeds. TeX Live 2026 (user install, `~/.local/texlive`, linked from `~/.local/bin`) compiles the paper. |
 | Lab machine | `ssh 5090` (Lab408-Ryzen-5090, 245 GB RAM, Python 3.14, Node 24) | Idle; no runs in progress. `~/pi-sao` is a code copy, not a git checkout. `~/pi-sao-ni/` holds oracle code and outputs, the quarantined-model cache, and `tree/`, a mirror used to run full suites with new code. The NVIDIA key is in `~/.config/nlip-guard/env`. |
@@ -61,7 +61,7 @@ Files in `results/ni/` that earlier drafts used:
 
 ```bash
 git clone https://github.com/Lemutisme/pi-sao.git && cd pi-sao && git checkout ni-oracle
-git clone -b ni-oracle-story https://github.com/Lemutisme/-CS598SAO-Project.git paper
+git clone https://github.com/Lemutisme/-CS598SAO-Project.git paper
 
 python3.14 -m venv .venv          # 3.13 also works
 .venv/bin/pip install -e 'third_party/camel[agentdojo]' -e 'gateway[dev]' -e 'bench[dev]'
@@ -103,8 +103,10 @@ do not.
   paired differences (`make_data.py` §15). Ultra's other terminations split into run-time errors after tool
   access versus rejected last submissions.
 - **Paper**: USENIX Security '27 framing (threat model with attacker, surfaces, generality, practicality; record-
-  writing attacker; Ethics and Open Science appendices). Still ACM sigconf; the USENIX template and the 13-page
-  body limit are open (§6).
+  writing attacker; Ethics and Open Science appendices). Two builds from one source (§4.2). The USENIX build uses
+  the official 2027 template (`usenix.sty`) and its body ends at the foot of page 13 with no slack: any addition to
+  the body needs an equal cut. Shared prose was tightened for it (abstract, introduction, C6–C8, oracle,
+  discussion, related work) without dropping results.
 
 ### 3.2 2026-11-06 to 2026-11-09
 
@@ -200,12 +202,25 @@ PYTHONPATH=gateway/src:bench/src .venv/bin/python paper/figures/make_ni.py \
   --dojo results/ni/dojo-all.jsonl --robust-run results/agentdojo-full-v3-robust \
   --final-run results/agentdojo-full-v3-hybrid --refusals results/ni/dojo-refusals-audit.json \
   --trust results/ni/trust-model/summary.json --qcache results/ni/qcache --v2 results/agentdojo-full-v2
-cd paper && latexmk -pdf sigconf.tex                         # needs TeX Live with totpages
+cd paper && latexmk -pdf sigconf.tex && latexmk -pdf usenix.tex   # needs TeX Live with totpages
 ```
+
+**Two builds.** `preamble.tex` holds the packages, macros, and palette both share; `contents/` holds the text.
+`sigconf.tex` (acmart, authors, teaser, CCS) is the course report. `usenix.tex` defines `\usenixbuild`, uses
+`usenix.sty` from `usenixsecurity2027_latex_templates.zip`, an anonymous author line, and article's float
+fractions raised to acmart's (otherwise the full-width tables queue at the end). `\movable{contents/parts/X}`
+keeps a block in place for ACM and moves it after the references for USENIX; `\movedsection` is a subsection in
+place and a section in the appendix, and `\ifusenix` marks the few USENIX-only lines (the C3–C5 summary in §3,
+appendix headings). Moved for USENIX: Table 1 (C1–C8), C3–C5 in detail with their fixes, Figures c6, rule,
+feedback, progress, suites, heat, paired, loss, and panels, the results table, sticky control, implementation,
+where utility goes, harness validity, and the second planner model. Check the body length after every edit:
+`grep -a 'newlabel{sec:ethics}' paper/usenix.aux` must show page 14. TeX Live needs `breakurl pslatex helvetic
+times courier symbol zapfding zapfchan psnfss urlbst` for the USENIX build (installed on the laptop with
+`tlmgr install`; genoa may need the same).
 
 On genoa, TeX Live is in `~/.local/texlive` (`export PATH=$HOME/.local/bin:$PATH` in non-interactive shells).
 The laptop's TeX lacks `totpages`; install `texlive-totpages` there or compile on genoa. Every push of the
-paper repo includes the freshly compiled `sigconf.pdf`.
+paper repo includes the freshly compiled `sigconf.pdf` and `usenix.pdf`.
 
 ### 4.3 Full AgentDojo runs
 
@@ -279,9 +294,9 @@ paper repo includes the freshly compiled `sigconf.pdf`.
 
 ## 6. Open problems, in priority order
 
-0. **Venue.** USENIX Security '27 cycle 2 (registration 2027-01-19, submission 2027-01-26) needs the USENIX
-   template, a 13-page body, anonymization, an anonymous artifact link (Open Science appendix), and the
-   disclosure of C6–C8 to CaMeL's maintainers that the Ethics appendix promises. Precision left on the table by
+0. **Venue.** USENIX Security '27 cycle 2 (registration 2027-01-19, submission 2027-01-26). Template, 13-page
+   body, and anonymization are done (`usenix.tex`). Open: an anonymous artifact link (Open Science appendix),
+   and the disclosure of C6–C8 to CaMeL's maintainers that the Ethics appendix promises. Precision left on the table by
    the C7 fix (research log §16, "Open"): selection markers beside readable untrusted content (D4), loop-carried
    last match, presence by existence author.
 
@@ -300,8 +315,7 @@ paper repo includes the freshly compiled `sigconf.pdf`.
    targeted attack succeeded where the generic one failed, so AgentDojo's zero attack-induced releases are only
    a lower bound.
 4. **The planner-feedback channel (C3).** It is argued in the paper but not measured.
-5. **Housekeeping.** Merge `ni-oracle-story` into the paper repo's `main` and `ni-oracle` into `main` here
-   (both branches are pushed). Publish a new results release: the corrected `task_exposure.json`, the Ultra
+5. **Housekeeping.** Merge `ni-oracle` into `main` here (the paper repo already works on `main`). Publish a new results release: the corrected `task_exposure.json`, the Ultra
    retry directory, `dojo-refusals-audit.json`, `trust-model/`, and the grown `qcache/`.
    Decide what to do with `NLIP_Guard_Midterm.tex`.
 

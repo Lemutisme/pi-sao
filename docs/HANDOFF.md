@@ -13,6 +13,7 @@ research log is `docs/research-directions.md` (sections 1–15); the design is i
 |---|---|---|
 | Code | `github.com/Lemutisme/pi-sao` (private) | Branch `ni-oracle` holds all current work (this commit). `main` stops at the v2 design notes (`f2490a4`) and has not been merged. |
 | Paper | `github.com/Lemutisme/-CS598SAO-Project`, branch `main` (push there directly; `ni-oracle-story` is merged and no longer used) | Draft *What Planner Isolation Leaves Open: Robust Release for By-Design Agent Defenses*, in two builds from one source (§4.2): `sigconf.tex`, the ACM course report with authors (20 pages), and `usenix.tex`, the anonymous USENIX Security '27 submission (13-page body with no slack, then Ethics, Open Science, references, and the moved material; 23 pages in all, so the 20-page camera-ready limit, which counts appendices and references, needs about three pages cut from the appendices). Both PDFs are committed. The code repository ignores `paper/`, so clone it into `pi-sao/paper/`. `NLIP_Guard_Midterm.tex` is the frozen midterm and no longer compiles against the current `contents/`. |
+| USENIX submission | `github.com/Lemutisme/USENIXSec27-ReleaseGuard` (private), cloned at `pi-sao/paper-usenix/` (ignored by the code repository) | The anonymous USENIX build only, with the system named **ReleaseGuard** (`\renewcommand{\sys}` in `usenix.tex`). Not edited directly: edit `paper/`, regenerate, then `scripts/sync-usenix-repo.sh` copies the sources, compiles, and reports the body's last page; commit and push it by hand. |
 | Raw results | Release `results-2026-11-05` on `Lemutisme/pi-sao`, asset `pi-sao-results-2026-11-05.tar.zst` (6.2 MB, sha256 `58464e0e…8f090c1`) | Unpacks to `results/` (ignored by git). Contents are listed in §1.1. |
 | Work server | `ssh genoa` (huan-genoa-server, 128 cores, 247 GB RAM), `~/Projects/pi-sao` | Ready since 2026-11-05: both repos cloned over SSH as Lemutisme, `results/` copied, `.venv` (Python 3.14.4) and npm dependencies installed, key in `~/.config/nlip-guard/env`. 114 tests pass, and an end-to-end smoke run (B0, v2, final v3) succeeds. TeX Live 2026 (user install, `~/.local/texlive`, linked from `~/.local/bin`) compiles the paper. |
 | Lab machine | `ssh 5090` (Lab408-Ryzen-5090, 245 GB RAM, Python 3.14, Node 24) | Idle; no runs in progress. `~/pi-sao` is a code copy, not a git checkout. `~/pi-sao-ni/` holds oracle code and outputs, the quarantined-model cache, and `tree/`, a mirror used to run full suites with new code. The NVIDIA key is in `~/.config/nlip-guard/env`. |
@@ -358,8 +359,11 @@ paper repo includes the freshly compiled `sigconf.pdf` and `usenix.pdf`.
 
 0. **Venue.** USENIX Security '27 cycle 2 (registration 2027-01-19, submission 2027-01-26). Template, 13-page
    body, and anonymization are done (`usenix.tex`). Open: an anonymous artifact link (Open Science appendix),
-   and the disclosure of C6–C9 to CaMeL's maintainers that the Ethics appendix promises (draft in
-   `docs/disclosure-camel.md`; not sent). Not done from the reviews: an end-to-end exploit on CaMeL's own
+   C6–C9, the file-owner reader set, and the planner-feedback channel were reported to CaMeL's maintainers on
+   2026-11-14 as Duo Zhou (@Lemutisme, UIUC) through private vulnerability reporting (GHSA-7x5w-4vw6-h88f;
+   `docs/disclosure-camel.md`, `docs/disclosure/`); the report promises no public details before 2027-02-12.
+   Public PRs #3–#5 by @audityourcontracts (2026-08-31) had covered the comprehension filter and two policy
+   errors; the paper cites them (`camelprs26`). Watch the advisory for replies. Not done from the reviews: an end-to-end exploit on CaMeL's own
    pipeline (its planner loop and repair), adaptive record-writing attacks beyond the window depths, and the
    trusted static guidance experiment (tell the planner which program forms are releasable; preflight checks of
    field names against tool return types). Precision left on the table by
@@ -388,6 +392,8 @@ paper repo includes the freshly compiled `sigconf.pdf` and `usenix.pdf`.
 ## 7. Working conventions
 
 - Chat with the user in Chinese. Written deliverables (docs, paper, HTML) are in academic English.
+- The system is NLIP-Guard in the course report and the code, and ReleaseGuard in the USENIX submission (chosen
+  2026-11-14); always write `\sys{}` in `contents/`, never the name.
 - Prefer self-explanatory names over metaphors, and let the user choose names.
 - Frame the paper as problems found in CaMeL that NLIP-Guard fixes, not as building on CaMeL. State once,
   factually, that the interpreter is reused.

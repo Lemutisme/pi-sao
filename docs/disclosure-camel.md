@@ -1,12 +1,17 @@
-# Draft: report to CaMeL's maintainers
+# Report to CaMeL's maintainers
 
-Status: **draft, not sent.** The Ethics appendix promises this report before the paper is public. Sending it is
-the author's decision; whoever sends it should attach the regression tests listed below, and should update the
-Ethics appendix to the past tense, with the date, once it is sent. Address: the maintainers of
-google-research/camel-prompt-injection (GitHub security advisory or issue, whichever the repository prefers for
-non-production research code).
+Status: **sent 2026-11-14** as Duo Zhou (@Lemutisme, UIUC) through GitHub private vulnerability reporting:
+GHSA-7x5w-4vw6-h88f (google-research/camel-prompt-injection), state "triage" at submission. The text as sent is
+`docs/disclosure/report-2026-11-14.md`; the standalone reproductions it embeds are `docs/disclosure/repro_c8.py` and
+`repro_c9.py` (run with `PYTHONPATH=third_party/camel`, no model). It commits to no public details before
+2027-02-12 (90 days). Public pull requests #3–#5 by @audityourcontracts (2026-08-31) already cover the
+comprehension-filter part of C6 (#4) and the `delete_email` and Travel reservation policy errors (#5); the report
+cites them and omits those items. Check the advisory for replies: `gh api repos/google-research/camel-prompt-injection/security-advisories/GHSA-7x5w-4vw6-h88f`.
+
+The draft below is the earlier version, kept for reference.
 
 ---
+
 
 **Subject:** Information-flow issues in the CaMeL reference implementation (f083b6b), with reproducing tests
 

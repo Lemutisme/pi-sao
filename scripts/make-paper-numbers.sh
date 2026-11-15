@@ -14,6 +14,7 @@ PYTHONPATH=gateway/src:bench/src .venv/bin/python paper/figures/make_ni.py \
   $R/ni-other.jsonl --equality $P/exact-equality.json --join $R/join.jsonl \
   --disclosure $V/disclosure.jsonl --dojo $V/dojo.jsonl --refusals $V/dojo-refusals-audit.json \
   --trust $V/trust-model/summary.json --exposure results/ni/task_exposure.json \
+  --trust-label $V/trust-label/summary.json --history-filter $V/history-filter.jsonl --detectors $V/detectors \
   --robust-run results/agentdojo-full-v3-robust --first-run results/agentdojo-full-v3-hybrid \
   --final-run results/agentdojo-full-v3b --qcache results/ni/qcache --v2 results/agentdojo-full-v2 \
   --implementation >/dev/null

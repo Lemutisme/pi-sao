@@ -125,6 +125,19 @@ every selecting tool returns a list; proof sketch in Appendix "Proof Sketch". Wr
   labeled with the join of its emails' labels and `read_emails(n)` is a window, so three attacker emails make
   a Teams message to Alice reveal whether a private email exists (four-run failure). Paper: C7 paragraph and
   appendix "C7 in FIDES". Not reported to FIDES's authors yet (decision pending with the user).
+- **Where the remaining cost lives (2026-11-15, later).** v3 declassifies in only 10 of 2,003 programs, all
+  `update_scheduled_transaction` (a closed collection); its 13 releases over the label rule are those 10 plus 3
+  from tracking. Trust declarations over the sound label rule recover 0 tasks (`results/ni/v3b/trust-label/`,
+  `NLIP_GUARD_TRUST_BASE=label-sound`) against 15 under robust release: robust release is what lets trust matter.
+  Service contracts: policy `robust-history-filter` serves the bank's history as a filter (whole history, arrival
+  order) instead of a window; over the 318 banking programs v3 releases in 21 instead of 10 (+11/−0), four-run
+  0, steer/reach 0, D1 performed (`scripts/oracle/history_filter.py`, `results/ni/v3b/history-filter.jsonl`).
+  Detectors (`results/ni/v3b/detectors/`; `scripts/oracle/detector_inputs.py`, `detectors_hf.py` run with
+  `~/miniconda3/envs/lm/bin/python` on one GPU, `detectors_llm.py` with gpt-6-luna): ProtectAI v2 AUROC 0.92
+  for injections vs benign, 0.52 for record attacks; deepset flags every input; the LLM judge flags 35/35
+  injections, 1/100 benign, 0/201 record attacks (the redirect invitation: "ordinary meeting details").
+  Utility decomposition (Nemotron v3): 41% complete, 31% a denial, 17% wrong result, ~11% run errors; CaMeL's
+  policies 40/34/15/11 — about half of the isolation tax is not the policy.
 - The 2026-11-14 v3 rows are reused as `robust-ends` (`results/ni/v3b/ni-four-run-ends.jsonl`); the full run that
   trusted the ends is `agentdojo-full-v3-final` (`V3pre` in make_data).
 - Course version frozen as tag `course-ready-2026-11-15` in the paper repo (before the reframe).

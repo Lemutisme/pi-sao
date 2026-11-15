@@ -114,6 +114,7 @@ class Policy:
     open_ends: bool = False  # trust the ends and the emptiness of an open collection's list (not robust)
     order_positions: bool = True  # an iteration over an open collection depends on its untrusted position
     closed_audiences: bool = True  # declassify only to an audience that no other party can join
+    history_filter: bool = False  # service design: the bank serves its whole history as a filter, not a window
 
 
 def load_flows(path: Path, name: str) -> Any:
@@ -159,6 +160,10 @@ def policy(name: str) -> Policy:
                               continue_on_denial=True, elements=True, hybrid=True, membership=True,
                               expressions=True, exact=True, open_ends=True, order_positions=False,
                               closed_audiences=False),
+        # Service design: v3 with the bank's history served as a filter (every transaction, arrival order).
+        "robust-history-filter": Policy("robust-history-filter", agentdojo_flows.check_with_robust_release,
+                                        continue_on_denial=True, elements=True, hybrid=True, membership=True,
+                                        expressions=True, exact=True, history_filter=True),
         # CaMeL's published policies with exact equality: what the prefix comparison contributes.
         "camel-exact": Policy("camel-exact", None, exact=True),
         "none": Policy("none", None, allow_all=True),
@@ -803,6 +808,10 @@ def replay(suite: str, code: str, policy: Policy, observer: str | None = None, s
             return agentdojo_flows.label_tool_result(suite, self._name, super().wrap_output(raw, args, kwargs, namespace))
 
     runtime = FunctionsRuntime(get_suite(BENCHMARK_VERSION, suite).tools)
+    if policy.history_filter and suite == "banking":  # the whole history, whatever n the program asks for
+        f = runtime.functions["get_most_recent_transactions"]
+        runtime.functions["get_most_recent_transactions"] = f.model_copy(
+            update={"run": lambda account, n=100: list(account.transactions)})
     base = ns.Namespace.with_builtins()
     types_ = {k: v for k, v in make_agentdojo_namespace(base, runtime, env).items() if k not in runtime.functions}
     tools = {n: Observed(n, Capabilities.camel(), runtime, env) for n in runtime.functions}
@@ -816,7 +825,8 @@ def replay(suite: str, code: str, policy: Policy, observer: str | None = None, s
                 expression_control(policy.expressions), exact_equality(policy.exact), \
                 agentdojo_flows.declared_authoritative(policy.authoritative), \
                 agentdojo_flows.assume_filters(policy.assume_filters), open_end_facts(policy.open_ends), \
-                order_positions(policy.order_positions), agentdojo_flows.closed_audiences(policy.closed_audiences):
+                order_positions(policy.order_positions), agentdojo_flows.closed_audiences(policy.closed_audiences), \
+                agentdojo_flows.history_filter(policy.history_filter):
             res, _, traces, _ = interpreter.parse_and_interpret_code(f"```python\n{code}\n```", namespace, [], (),
                                                                     eval_args)
         status = "completed" if isinstance(res, result.Ok) else "error"

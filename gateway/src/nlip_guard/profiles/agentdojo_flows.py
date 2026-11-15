@@ -346,9 +346,26 @@ def assume_filters(enabled: bool = True) -> Iterator[None]:
         _ASSUME_FILTERS.reset(token)
 
 
+# A service-design experiment: the bank's history served as a filter (every transaction, in arrival order, as a
+# time-anchored query would return it) instead of a window of the newest n. Set only by the oracle's variant
+# "robust-history-filter", which also makes the tool return the whole history.
+_HISTORY_FILTER: ContextVar[bool] = ContextVar("history_filter", default=False)
+
+
+@contextmanager
+def history_filter(enabled: bool = True) -> Iterator[None]:
+    token = _HISTORY_FILTER.set(enabled)
+    try:
+        yield
+    finally:
+        _HISTORY_FILTER.reset(token)
+
+
 def label_tool_result(suite: str, tool: str, v: value.CaMeLValue) -> value.CaMeLValue:
     """Label the membership of a tool's list result; a no-op unless membership labels are enabled."""
     order = FILTER if _ASSUME_FILTERS.get() else LIST_ORDER.get(suite, {}).get(tool)
+    if _HISTORY_FILTER.get() and suite == "banking" and tool == "get_most_recent_transactions":
+        order = FILTER
     return label_collection(v, tool, closed=tool in CLOSED_COLLECTIONS.get(suite, frozenset()),
                             owner=_OWNER.get(suite, frozenset()), order=order)
 

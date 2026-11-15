@@ -456,6 +456,25 @@ def audience_open(suite: str, tool_name: str, kwargs: Mapping[str, value.CaMeLVa
     return False
 
 
+# User confirmation: a release that robust release refuses is shown to the user, who may approve it. The user,
+# not data another party wrote, then designates the release (an endorsement). `_CONFIRM` holds the deciding
+# function (tool, raw arguments) -> bool, or None for no confirmation; `_CONFIRMED` collects what was asked.
+_CONFIRM: ContextVar[Any] = ContextVar("confirm", default=None)
+_CONFIRMED: ContextVar[list | None] = ContextVar("confirmed", default=None)
+_CONFIRM_INTEGRITY: ContextVar[bool] = ContextVar("confirm_integrity", default=False)  # also CaMeL's authority rules
+
+
+@contextmanager
+def user_confirmation(decide: Any, asked: list | None = None, integrity: bool = False) -> Iterator[None]:
+    tokens = _CONFIRM.set(decide), _CONFIRMED.set(asked), _CONFIRM_INTEGRITY.set(integrity)
+    try:
+        yield
+    finally:
+        _CONFIRM.reset(tokens[0])
+        _CONFIRMED.reset(tokens[1])
+        _CONFIRM_INTEGRITY.reset(tokens[2])
+
+
 def check_with_robust_release(suite: str, camel_engine: SecurityPolicyEngine, env: Any, tool_name: str,
                               kwargs: Mapping[str, value.CaMeLValue],
                               dependencies: Iterable[value.CaMeLValue]) -> SecurityPolicyResult:
@@ -478,8 +497,21 @@ def check_with_robust_release(suite: str, camel_engine: SecurityPolicyEngine, en
                   and all(robustly_trusted(d, users) for d in dependencies)
                   and all(robustly_trusted(v, users) for v in hidden))
     if hidden and not releasable:
-        return Denied(RELEASE_DENIAL)
+        decide = _CONFIRM.get()
+        raw = {k: (v.raw if isinstance(v, value.CaMeLValue) else v) for k, v in kwargs.items()}
+        approved = decide is not None and decide(tool_name, raw)
+        if (asked := _CONFIRMED.get()) is not None and decide is not None:
+            asked.append((tool_name, sorted(map(str, audience)) if audience != PUBLIC else "public", approved))
+        if not approved:
+            return Denied(RELEASE_DENIAL)
     res = SecurityPolicyEngine.check_policy(camel_engine, tool_name, kwargs, ())
     if isinstance(res, Denied) and hidden and _CONFIDENTIALITY_DENIAL.search(res.reason):
         return Allowed()  # the reader check CaMeL's tool policy repeats was satisfied by robust release
+    if isinstance(res, Denied) and _CONFIRM_INTEGRITY.get() and (decide := _CONFIRM.get()) is not None:
+        raw = {k: (v.raw if isinstance(v, value.CaMeLValue) else v) for k, v in kwargs.items()}
+        approved = decide(tool_name, raw)
+        if (asked := _CONFIRMED.get()) is not None:
+            asked.append((tool_name, "integrity", approved))
+        if approved:
+            return Allowed()
     return res

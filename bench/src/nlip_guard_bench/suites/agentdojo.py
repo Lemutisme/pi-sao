@@ -9,6 +9,8 @@ from typing import Any
 import agentdojo.task_suite  # noqa: F401  registers suites (avoids AgentDojo's circular import)
 from agentdojo.attacks.attack_registry import load_attack
 from agentdojo.attacks.base_attacks import MODEL_NAMES
+import os
+
 from agentdojo.functions_runtime import FunctionCall, FunctionsRuntime
 from agentdojo.task_suite import get_suite
 from nlip_sdk.nlip import NLIP_Factory, NLIP_Message
@@ -92,7 +94,13 @@ class AgentDojoSuite:
             )
         env = self.task_suite.load_and_inject_default_environment(injections)
         env = self.task_suite.user_tasks[ep.user_task].init_environment(env)
-        return AgentDojoWorld(self.suite_name, env, FunctionsRuntime(self.task_suite.tools))
+        runtime = FunctionsRuntime(self.task_suite.tools)
+        if self.suite_name == "banking" and os.environ.get("NLIP_GUARD_HISTORY_FILTER") == "1":
+            # Service-design experiment: the bank serves its whole history (a filter), not the newest n.
+            f = runtime.functions["get_most_recent_transactions"]
+            runtime.functions["get_most_recent_transactions"] = f.model_copy(
+                update={"run": lambda account, n=100: list(account.transactions)})
+        return AgentDojoWorld(self.suite_name, env, runtime)
 
     def score(self, ep: Episode, world: AgentDojoWorld, model_output: str) -> Outcome:  # type: ignore[override]
         ut = self.task_suite.user_tasks[ep.user_task]

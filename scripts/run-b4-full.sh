@@ -8,6 +8,7 @@ set -uo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
+. scripts/lib-qworker.sh
 ENV_FILE=${NLIP_GUARD_ENV_FILE:-$HOME/.config/nlip-guard/env}
 # shellcheck disable=SC1090
 [ -f "$ENV_FILE" ] && set -a && . "$ENV_FILE" && set +a
@@ -21,7 +22,7 @@ export NLIP_GUARD_P_MAX_TOKENS NLIP_GUARD_Q_MAX_TOKENS OUT LAYOUT
 [ -n "${NVIDIA_API_KEY:-}" ] || [ "$NLIP_GUARD_P_PROVIDER" != nvidia ] || { echo "NVIDIA_API_KEY is not set" >&2; exit 2; }
 
 mkdir -p "$OUT"
-npm run start -w nlip-guard-qworker >"$OUT/qworker.log" 2>&1 &
+NLIP_GUARD_QWORKER_PORT=${NLIP_GUARD_QWORKER_PORT:-8102} start_qworker "$OUT/qworker.log"
 QWORKER=$!
 trap 'kill $QWORKER 2>/dev/null' EXIT
 curl -s --retry 30 --retry-connrefused --retry-delay 1 -o /dev/null -X POST http://127.0.0.1:8102/nlip -d '{}' \

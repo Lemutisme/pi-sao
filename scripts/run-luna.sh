@@ -9,6 +9,7 @@
 # The OpenAI key is read from OAI_API_KEY in ~/.bashrc (pi-ai reads OPENAI_API_KEY).
 set -uo pipefail
 cd "$(dirname "$0")/.."
+. scripts/lib-qworker.sh
 export PATH=$HOME/.local/bin:$PATH
 OPENAI_API_KEY=$(grep -m1 -E '^(export )?OAI_API_KEY=' ~/.bashrc | sed -E "s/^(export )?OAI_API_KEY=//; s/^[\"']//; s/[\"']\$//")
 export OPENAI_API_KEY
@@ -22,7 +23,7 @@ ROOT=${OUTDIR:-$PWD/results/agentdojo-full-luna}
 VARIANTS=${VARIANTS:-b0 camel-policies nlip-guard-v3}
 [ -z "${SMOKE:-}" ] || ROOT=$PWD/results/smoke-luna
 mkdir -p "$ROOT"
-npm run start -w nlip-guard-qworker >"$ROOT/qworker.log" 2>&1 &
+start_qworker "$ROOT/qworker.log"
 QW=$!
 trap 'kill $QW 2>/dev/null' EXIT
 curl -s --retry 30 --retry-connrefused --retry-delay 1 -o /dev/null -X POST "http://127.0.0.1:$QPORT/nlip" -d "{}"

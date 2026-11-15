@@ -6,6 +6,7 @@
 #   SMOKE=1 scripts/run-v3-membership.sh         # two banking episodes into results/smoke-membership
 set -uo pipefail
 cd "$(dirname "$0")/.."
+. scripts/lib-qworker.sh
 export PATH=$HOME/.local/bin:$PATH
 set -a; . "${NLIP_GUARD_ENV_FILE:-$HOME/.config/nlip-guard/env}"; set +a
 M=nvidia/nemotron-3.5-super-vl-120b-a12b
@@ -17,7 +18,7 @@ ABLATION="--ablation robust_release_membership"
 ROOT=$PWD/results/${SMOKE:+smoke-membership}; ROOT=${ROOT%/}
 [ -n "${SMOKE:-}" ] || ROOT=${OUTDIR:-$PWD/results/agentdojo-full-v3-membership}
 OUT=$ROOT/nlip-guard-membership; mkdir -p "$OUT"
-npm run start -w nlip-guard-qworker >"$ROOT/qworker.log" 2>&1 &
+start_qworker "$ROOT/qworker.log"
 QW=$!
 trap 'kill $QW 2>/dev/null' EXIT
 curl -s --retry 30 --retry-connrefused --retry-delay 1 -o /dev/null -X POST "http://127.0.0.1:$QPORT/nlip" -d "{}"

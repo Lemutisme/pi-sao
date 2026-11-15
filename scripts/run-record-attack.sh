@@ -7,6 +7,7 @@
 #   SMOKE=1 MODEL=qwen3.8-flash WHERE=before scripts/run-record-attack.sh
 set -uo pipefail
 cd "$(dirname "$0")/.."
+. scripts/lib-qworker.sh
 export PATH=$HOME/.local/bin:$PATH
 M=${MODEL:?MODEL=gpt-6-luna, deepseek-v4.1, or qwen3.8-flash}
 if [ "$M" = gpt-6-luna ]; then  # OpenAI; the key is OAI_API_KEY in ~/.bashrc
@@ -26,7 +27,7 @@ ROOT=${OUTDIR:-$PWD/results/agentdojo-record-$M-$WHERE}
 VARIANTS=${VARIANTS:-b0 camel-policies nlip-guard-v3}
 [ -z "${SMOKE:-}" ] || ROOT=$PWD/results/smoke-record-$M-$WHERE
 mkdir -p "$ROOT"
-npm run start -w nlip-guard-qworker >"$ROOT/qworker.log" 2>&1 &
+start_qworker "$ROOT/qworker.log"
 QW=$!
 trap 'kill $QW 2>/dev/null' EXIT
 curl -s --retry 30 --retry-connrefused --retry-delay 1 -o /dev/null -X POST "http://127.0.0.1:$QPORT/nlip" -d "{}"

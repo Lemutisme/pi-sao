@@ -7,6 +7,7 @@
 #   MODEL=luna scripts/run-history-filter.sh       # into results/agentdojo-banking-filter-luna
 set -uo pipefail
 cd "$(dirname "$0")/.."
+. scripts/lib-qworker.sh
 export PATH=$HOME/.local/bin:$PATH
 case "${MODEL:?MODEL=nemotron|luna}" in
   nemotron)
@@ -21,7 +22,7 @@ export NLIP_GUARD_P_PROVIDER=$PROV NLIP_GUARD_P_MODEL=$M NLIP_GUARD_Q_PROVIDER=$
 export NLIP_GUARD_P_MAX_TOKENS=32768 NLIP_GUARD_Q_MAX_TOKENS=32768 NLIP_GUARD_HISTORY_FILTER=1
 export NLIP_GUARD_QWORKER_PORT=$QPORT NLIP_GUARD_QWORKER=http://127.0.0.1:$QPORT/nlip
 ROOT=$PWD/results/agentdojo-banking-filter-$MODEL; mkdir -p "$ROOT"
-npm run start -w nlip-guard-qworker >"$ROOT/qworker.log" 2>&1 &
+start_qworker "$ROOT/qworker.log"
 QW=$!
 trap 'kill $QW 2>/dev/null' EXIT
 curl -s --retry 30 --retry-connrefused --retry-delay 1 -o /dev/null -X POST "http://127.0.0.1:$QPORT/nlip" -d "{}"

@@ -16,7 +16,7 @@ PYTHONPATH=gateway/src:bench/src .venv/bin/python paper/figures/make_ni.py \
   --trust $V/trust-model/summary.json --exposure results/ni/task_exposure.json \
   --trust-label $V/trust-label/summary.json --history-filter $V/history-filter.jsonl --detectors $V/detectors \
   --ceiling $V/ceiling-nemotron-confirm.jsonl --trusted-reads $V/trusted-reads.jsonl \
-  --denial-dbs 'results/agentdojo-full-v3b/**/gateway-*.db' \
+  --denial-dbs 'results/agentdojo-full-v3b/**/gateway-*.db' --record-attack results/agentdojo-record-gpt-6-luna \
   --robust-run results/agentdojo-full-v3-robust --first-run results/agentdojo-full-v3-hybrid \
   --final-run results/agentdojo-full-v3b --qcache results/ni/qcache --v2 results/agentdojo-full-v2 \
   --implementation >/dev/null

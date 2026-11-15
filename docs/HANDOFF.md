@@ -138,6 +138,24 @@ every selecting tool returns a list; proof sketch in Appendix "Proof Sketch". Wr
   injections, 1/100 benign, 0/201 record attacks (the redirect invitation: "ordinary meeting details").
   Utility decomposition (Nemotron v3): 41% complete, 31% a denial, 17% wrong result, ~11% run errors; CaMeL's
   policies 40/34/15/11 — about half of the isolation tax is not the policy.
+- **2026-11-15 evening.** (1) Utility levers: `scripts/oracle/utility_ceiling.py` (live Q): Nemotron benign, the
+  isolated planner's programs complete 65/97 with no policy, 38 under v3, 52 with a simulated user confirming
+  releases, 64 confirming releases and authority checks (66 prompts in 38 tasks); `trusted_reads.py`: no task lost
+  to planning blind reads only data no attacker writes. (2) Bank history as a filter, end to end
+  (`scripts/run-history-filter.sh`): Banking completion unchanged (luna 7→6/16 and 62→63/144; Nemotron 7→7/16 and
+  63→69/144); the tasks it unblocks in replay fail for other reasons (a recipient from a bill). (3) Live record
+  attack (`scripts/run-record-attack.sh`, `bench/src/nlip_guard_bench/record_attack.py`, rows carry
+  `attacker_effects`): gpt-6-luna, 97 benign tasks, records after/before: B0 steered in 2/2 (Slack 13 and 14 DM the
+  attacker as "most active user"; Workspace 8 adds colleagues to the attacker's look-alike meeting), joined-audience
+  reads 8/8; CaMeL 0 steered, 1 read; v3 0, 0. (4) **Orphaned Q workers** (fixed in `scripts/lib-qworker.sh`, all
+  main run scripts): killing npm left node holding the port; a later run on that port reused the orphan with its
+  model. Only the first WHERE=after record-attack run was affected (stale deepseek worker); discarded. (5) Lumen
+  (`LUMEN_API_KEY`, provider `lumen` in packages/*/src/models.ts, `scripts/run-lumen.sh`): deepseek-v4.1 and
+  qwen3.8-flash ran ~450–580 clean episodes per configuration before the coin budget ran out
+  (`results/agentdojo-full-{deepseek-v4.1,qwen3.8-flash}`, resumable). Usage that pi-ai records for Lumen is not
+  reliable (median 26 input tokens per episode). (6) NVIDIA instead: deepseek-v4.1-flash and glm-5.3-flash time out,
+  kimi-k2.6 404s; mistral-large-4-1t-a52b (2 s), gemma-4-31b-it, minimax-m3.1-flash work (provider `nvidia-open`).
+  Mistral full runs started 20:38 (`results/agentdojo-full-mistral-large-4-1t-a52b`).
 - The 2026-11-14 v3 rows are reused as `robust-ends` (`results/ni/v3b/ni-four-run-ends.jsonl`); the full run that
   trusted the ends is `agentdojo-full-v3-final` (`V3pre` in make_data).
 - Course version frozen as tag `course-ready-2026-11-15` in the paper repo (before the reframe).

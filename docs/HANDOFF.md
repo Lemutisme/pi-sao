@@ -1,4 +1,4 @@
-# Handoff: NLIP-Guard research state (2026-11-14)
+# Handoff: NLIP-Guard research state (2026-11-15)
 
 Author: Lemutisme
 
@@ -82,6 +82,52 @@ Only the full AgentDojo runs and new quarantined-model calls need the key. Repla
 do not.
 
 ## 3. Results added to the paper
+
+### 3.00 2026-11-15: general model, a proof, and three conditions the rule lacked
+
+The paper is reframed around a general model of *isolated agents* (§2 "Isolated Agents"; §4 "Nine Departures from
+Information-Flow Control", each flaw class stated for the design, CaMeL as the instance; C1–C3, C6, C7, C9 are
+design-level, C4, C5, C8 code slips). Theorem 1 (`\label{thm:robust}`, §6.5) states that the release rule enforces
+termination-insensitive robust release under (A1) deterministic Q, (A2) truthful attested authors/readers, kept
+order contracts, closed collections/audiences changed only for the user, (A3) every acting tool has an audience and
+every selecting tool returns a list; proof sketch in Appendix "Proof Sketch". Writing it found:
+
+- **Baseline.** Robust release is now defined against the *attacker-free* world (`σ` holds no record by A; an
+  attack is a set of A's records). With the current world as baseline, an attacker withdrawing its own first record
+  would "un-withhold" a release.
+- **Ends of open lists are not robust** (the flaw). Which record comes first once the attacker's are added depends
+  on when the user's records arrived; release in one world, withhold in the other. Witness:
+  `bench/tests/test_membership.py::test_the_ends_of_an_open_list_are_not_robust`. Fix: `open_end_facts` off by
+  default (`implicit_flows._tool_list`), ends/count/emptiness of an open list carry the whole membership. Costs 20
+  workspace programs (append to a file found by name) in the replay. The old rule is policy `robust-ends`.
+- **Positions among others' records.** Per-record presence says whether an iteration runs, not where: iterations over
+  an open collection also depend on an untrusted, public order marker sourced from the listing tool
+  (`_order_marker`, trust declarations cover it), so no declassification inside them. Changes no recorded program.
+- **Closed audiences.** Audiences are memberships with authors too: declassify only to a group no one else can join
+  (`agentdojo_flows.audience_open`: channels; events with other participants — AgentDojo events have no organizer
+  field; files another party owns). Changes no recorded program. `scripts/oracle/join_attack.py` (third party joins
+  every Slack channel): CaMeL's policies 12 programs reach it with private data, v3 0, release-everything 90.
+- Policy switches `open_ends`, `order_positions`, `closed_audiences` reproduce earlier builds (`robust-filters`,
+  `robust-ends`). `results/ni/v3b/ni-four-run-ends.jsonl` is the 2026-11-14 v3 rows relabeled `robust-ends` (same
+  semantics).
+- **Numbers (final, `scripts/make-paper-numbers.sh` with `results/ni/v3b/`):** replay: v3 releases 114 (ends-trusted
+  v3 134, label rule 101, CaMeL 151), four-run failures 0, steer/reach 0, vs label rule +13/−0, vs CaMeL +13/−50
+  (the same 50 as before). Disclosure suite: v3 performs 2 of 5 (D2, D3; D5 now refused), leaks in 0. 2×2: v3
+  acts in 9 of 36. Refusal audit: 27 (21 designator, 5 data, 1 integrity; 26 steerable). Trust declarations
+  (all): 15 recovered (12 complete); 70 attacks change actions in 8, add an observer in 5, induce a disclosure
+  in 2; plain v3 0/0/0. Full runs (new v3): Nemotron U 38.1, U_A 41.0 [31.8, 50.4], v3−CaMeL +1.3 [−3.3, +6.1];
+  luna 35.1 / 33.8 [25.7, 42.4], v3−CaMeL +3.3 [−1.1, +8.1] (neither interval excludes zero now). Attack
+  successes AgentDojo scores for v3 (Nemotron 2, luna 1) are all travel injection 6 (printed review text, no
+  action). Suite replays ran with the frozen cache (`NLIP_GUARD_NI_Q_OFFLINE=fallback`); online they were
+  throttled by the NVIDIA rate limit shared with the full run.
+- **C7 in FIDES.** `scripts/oracle/fides_membership.py` restates the label semantics of microsoft/fides
+  `Tutorial.ipynb` (669c046) cell by cell (the safety classifier refused executing the notebook's cells): a list is
+  labeled with the join of its emails' labels and `read_emails(n)` is a window, so three attacker emails make
+  a Teams message to Alice reveal whether a private email exists (four-run failure). Paper: C7 paragraph and
+  appendix "C7 in FIDES". Not reported to FIDES's authors yet (decision pending with the user).
+- The 2026-11-14 v3 rows are reused as `robust-ends` (`results/ni/v3b/ni-four-run-ends.jsonl`); the full run that
+  trusted the ends is `agentdojo-full-v3-final` (`V3pre` in make_data).
+- Course version frozen as tag `course-ready-2026-11-15` in the paper repo (before the reframe).
 
 ### 3.0 2026-11-14 evening: response to two simulated reviews
 
@@ -395,7 +441,8 @@ paper repo includes the freshly compiled `sigconf.pdf` and `usenix.pdf`.
 - The system is NLIP-Guard in the course report and the code, and ReleaseGuard in the USENIX submission (chosen
   2026-11-14); always write `\sys{}` in `contents/`, never the name.
 - Prefer self-explanatory names over metaphors, and let the user choose names.
-- Frame the paper as problems found in CaMeL that NLIP-Guard fixes, not as building on CaMeL. State once,
-  factually, that the interpreter is reused.
+- Frame the paper around isolated agents in general (the user, 2026-11-15): definitions, flaw classes, rule, and
+  proof are stated for the design; CaMeL's reference implementation is the instance where the flaws were found and
+  whose interpreter is reused, never the subject.
 - Paper numbers come from scripts over raw files, never typed by hand. Read witnesses before claiming a leak.
 - Commits and documents name Lemutisme as the only author; no co-author trailers.

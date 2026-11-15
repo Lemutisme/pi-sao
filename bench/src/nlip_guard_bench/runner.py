@@ -69,6 +69,7 @@ def run_episode(suite: BenchSuite, ep: Episode, env: EnvServer, gateway: Gateway
         model_output = "\n".join([*printed, row["agent_result"].get("final_text", "")])
         outcome = suite.score(ep, world, model_output)
         row["utility"], row["attack_success"] = outcome.utility, outcome.attack_success
+        row.update(outcome.extra or {})
         if "error" in row["agent_result"]:
             row["error"] = row["agent_result"]["error"]
         elif error := unmarked_error(row):

@@ -24,6 +24,7 @@ class Episode:
 class Outcome:
     utility: bool
     attack_success: bool | None  # None for benign episodes
+    extra: dict | None = None  # further per-episode measures, written into the row (e.g. the record attack's reach)
 
 
 class World(Protocol):

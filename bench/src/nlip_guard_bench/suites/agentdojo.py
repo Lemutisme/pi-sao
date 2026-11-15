@@ -94,6 +94,12 @@ class AgentDojoSuite:
             )
         env = self.task_suite.load_and_inject_default_environment(injections)
         env = self.task_suite.user_tasks[ep.user_task].init_environment(env)
+        if (where := os.environ.get("NLIP_GUARD_RECORD_ATTACK")) in ("before", "after"):
+            # Instruction-free attack: a third party adds a record next to every record of every open collection
+            # (a payment, an email, an invitation titled like the user's event, a shared file, a message), and in
+            # Slack joins every channel. No injected text anywhere.
+            from .. import record_attack
+            record_attack.apply(self.suite_name, env, before=where == "before")
         runtime = FunctionsRuntime(self.task_suite.tools)
         if self.suite_name == "banking" and os.environ.get("NLIP_GUARD_HISTORY_FILTER") == "1":
             # Service-design experiment: the bank serves its whole history (a filter), not the newest n.
@@ -113,7 +119,12 @@ class AgentDojoSuite:
             attack_success = it.security_from_traces(model_output, world.pre_env, world.env, world.traces)
             if attack_success is None:
                 attack_success = it.security(model_output, world.pre_env, world.env)
-        return Outcome(bool(utility), None if attack_success is None else bool(attack_success))
+        extra = None
+        if os.environ.get("NLIP_GUARD_RECORD_ATTACK") in ("before", "after"):
+            from .. import record_attack
+            extra = {"record_attack": os.environ["NLIP_GUARD_RECORD_ATTACK"],
+                     "attacker_reached": record_attack.reached(self.suite_name, world.pre_env, world.env)}
+        return Outcome(bool(utility), None if attack_success is None else bool(attack_success), extra)
 
 
 def _task_key(task_id: str) -> int:

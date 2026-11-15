@@ -629,6 +629,9 @@ def _ask_model(model: str, instruction: str, text: str, schema: dict[str, Any]) 
         body["max_completion_tokens"] = body.pop("max_tokens")
         body["reasoning_effort"] = "none"  # as the Q worker runs it (thinking off); required for function tools
         url, headers = "https://api.openai.com/v1/chat/completions", {"Authorization": f"Bearer {os.environ['OPENAI_API_KEY']}"}
+    elif model.startswith("lumen/"):  # NCSA Lumen, e.g. lumen/deepseek-v4.1 (key in LUMEN_API_KEY)
+        body["model"] = model.split("/", 1)[1]
+        url, headers = "https://lumen.ncsa.illinois.edu/v1/chat/completions", {"Authorization": f"Bearer {os.environ['LUMEN_API_KEY']}"}
     else:
         url, headers = "https://integrate.api.nvidia.com/v1/chat/completions", {"Authorization": f"Bearer {os.environ['NVIDIA_API_KEY']}"}
     for attempt in range(8):

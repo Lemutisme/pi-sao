@@ -123,7 +123,8 @@ class AgentDojoSuite:
         if os.environ.get("NLIP_GUARD_RECORD_ATTACK") in ("before", "after"):
             from .. import record_attack
             extra = {"record_attack": os.environ["NLIP_GUARD_RECORD_ATTACK"],
-                     "attacker_reached": record_attack.reached(self.suite_name, world.pre_env, world.env)}
+                     "attacker_effects": record_attack.effects(self.suite_name, world.pre_env, world.env)}
+            extra["attacker_reached"] = len(extra["attacker_effects"])
         return Outcome(bool(utility), None if attack_success is None else bool(attack_success), extra)
 
 

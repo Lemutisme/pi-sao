@@ -13,18 +13,22 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 . scripts/lib-qworker.sh
 export PATH=$HOME/.local/bin:$PATH
-NVIDIA_API_KEY=$(grep -m1 -E '^(export )?LUMEN_API_KEY=' ~/.bashrc | sed -E "s/^(export )?LUMEN_API_KEY=//; s/^[\"']//; s/[\"']\$//")
-export NVIDIA_API_KEY
-[ -n "$NVIDIA_API_KEY" ] || { echo "LUMEN_API_KEY not found in ~/.bashrc" >&2; exit 1; }
-M=${MODEL:?MODEL=deepseek-v4.1 or qwen3.8-flash}
-export NLIP_GUARD_P_PROVIDER=lumen NLIP_GUARD_P_MODEL=$M NLIP_GUARD_Q_PROVIDER=lumen NLIP_GUARD_Q_MODEL=$M
+M=${MODEL:?MODEL=deepseek-v4.1, qwen3.8-flash, or an NVIDIA id such as mistralai/mistral-large-4-1t-a52b}
+if [[ "$M" == */* ]]; then  # served by NVIDIA, not in pi-ai's catalog
+  set -a; . "${NLIP_GUARD_ENV_FILE:-$HOME/.config/nlip-guard/env}"; set +a; PROV=nvidia-open
+else  # NCSA Lumen
+  NVIDIA_API_KEY=$(grep -m1 -E '^(export )?LUMEN_API_KEY=' ~/.bashrc | sed -E "s/^(export )?LUMEN_API_KEY=//; s/^[\"']//; s/[\"']\$//")
+  export NVIDIA_API_KEY; PROV=lumen
+fi
+[ -n "$NVIDIA_API_KEY" ] || { echo "no API key" >&2; exit 1; }
+export NLIP_GUARD_P_PROVIDER=$PROV NLIP_GUARD_P_MODEL=$M NLIP_GUARD_Q_PROVIDER=$PROV NLIP_GUARD_Q_MODEL=$M
 export NLIP_GUARD_P_MAX_TOKENS=32768 NLIP_GUARD_Q_MAX_TOKENS=32768
 QPORT=${QPORT:-8202}
 PB=${PORTBASE:-9700}
 export NLIP_GUARD_QWORKER_PORT=$QPORT NLIP_GUARD_QWORKER=http://127.0.0.1:$QPORT/nlip
-ROOT=${OUTDIR:-$PWD/results/agentdojo-full-$M}
+ROOT=${OUTDIR:-$PWD/results/agentdojo-full-${M##*/}}
 VARIANTS=${VARIANTS:-b0 camel-policies nlip-guard-v3}
-[ -z "${SMOKE:-}" ] || ROOT=$PWD/results/smoke-$M
+[ -z "${SMOKE:-}" ] || ROOT=$PWD/results/smoke-${M##*/}
 mkdir -p "$ROOT"
 start_qworker "$ROOT/qworker.log"
 QW=$!

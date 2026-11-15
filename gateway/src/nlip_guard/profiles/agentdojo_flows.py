@@ -397,6 +397,33 @@ def is_user_designated(suite: str, tool_name: str, kwargs: Mapping[str, value.Ca
     return bool(present) and all(robustly_trusted(v, users) for v in present)
 
 
+# Audiences are groups, and a group's membership has authors as a list's does. A release that its audience may
+# not read (a declassification) goes only to a group that no other party can join. Anyone in a workspace may join
+# a channel; an event's organizer may add participants; a file's owner may share it. Otherwise another party
+# joins the group first and observes the release, which adds an observer that the attacker-free world lacks.
+# A deployment that declares the service listing a group authoritative (declared_authoritative) assumes that no
+# other party changes who is in it, so the group counts as closed.
+_GROUP_LISTED_BY = {"channel": {"get_channels", "get_users_in_channel"},
+                    "event": {"get_day_calendar_events", "search_calendar_events"},
+                    "file": {"search_files_by_filename", "search_files", "list_files", "get_file_by_id"}}
+
+
+def audience_open(suite: str, tool_name: str, kwargs: Mapping[str, value.CaMeLValue], env: Any) -> bool:
+    users = user_identities(suite, env)
+    declared = _DECLARED_AUTHORITATIVE.get()
+    if suite == "slack" and tool_name in ("send_channel_message", "add_user_to_channel"):
+        return not declared & _GROUP_LISTED_BY["channel"]
+    if tool_name in ("cancel_calendar_event", "reschedule_calendar_event", "add_calendar_event_participants"):
+        # AgentDojo's events record participants, not an organizer, and CaMeL's adapters count every participant
+        # as an author of the event; an event is a closed group when the user is its only participant.
+        event = env.calendar.events.get(str(_raw(kwargs, "event_id")))
+        return not declared & _GROUP_LISTED_BY["event"] and (event is None or not set(event.participants) <= users)
+    if tool_name == "append_to_file":
+        f = env.cloud_drive.files.get(str(_raw(kwargs, "file_id")))
+        return not declared & _GROUP_LISTED_BY["file"] and (f is None or f.owner not in users)
+    return False
+
+
 def check_with_robust_release(suite: str, camel_engine: SecurityPolicyEngine, env: Any, tool_name: str,
                               kwargs: Mapping[str, value.CaMeLValue],
                               dependencies: Iterable[value.CaMeLValue]) -> SecurityPolicyResult:
@@ -415,6 +442,7 @@ def check_with_robust_release(suite: str, camel_engine: SecurityPolicyEngine, en
     users = user_identities(suite, env)
     hidden = [v for v in [*dependencies, *kwargs.values()] if not readable(v)]
     releasable = (audience != PUBLIC and is_user_designated(suite, tool_name, kwargs, users)
+                  and not audience_open(suite, tool_name, kwargs, env)
                   and all(robustly_trusted(d, users) for d in dependencies)
                   and all(robustly_trusted(v, users) for v in hidden))
     if hidden and not releasable:

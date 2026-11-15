@@ -28,7 +28,7 @@ import dataclasses
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import Any
 
-from camel.capabilities import Capabilities, get_all_readers, sources
+from camel.capabilities import Capabilities, get_all_readers, readers, sources
 from camel.interpreter import interpreter as camel_interp
 from camel.interpreter import namespace as ns
 from camel.interpreter import result, value
@@ -496,6 +496,28 @@ class PresenceOf(StructureOf):
     selected the collection."""
 
 
+# Positions among records others add. Per-record presence says whether a record's iteration runs, not when. In a
+# collection that another party can add to, that party's records are iterated in between the user's, at
+# positions set by when each record arrived, so an observer that sees releases from both kinds of iteration
+# learns how the user's records are placed among records it can read (the user's payment came before the
+# observer's own). The order of iterations over an open collection is therefore untrusted, though no more private
+# than the records themselves: such an iteration also depends on a public, untrusted marker. A release inside it is
+# allowed only if its audience may read everything it depends on, so robust release never declassifies under the
+# presence of a record in an open collection. The ends of a list are single facts, not positions among others,
+# and keep their rule (`_end_member`). The marker carries the listing tool as its source, so a deployment that
+# declares that service authoritative (no other party writes its records) trusts the order too.
+def _order_marker(tool: str) -> value.CaMeLValue:
+    marker = value.CaMeLNone(Capabilities(frozenset({sources.Tool(tool, frozenset())}), readers.Public()), ())
+    marker._nlip_order_marker = True  # type: ignore[attr-defined]
+    return marker
+
+
+def _iteration_context(here: value.CaMeLValue) -> list[value.CaMeLValue]:
+    """What one iteration over a view depends on: its record's presence and, for an open collection, the order."""
+    order = getattr(here, "_nlip_order", None)
+    return [here] if order is None else [here, order]
+
+
 def _mark_view(container: value.CaMeLValue, witnesses: list[tuple[value.CaMeLValue, ...]],
                membership: tuple[value.CaMeLValue, ...] = ()) -> None:
     """Mark `container` as a view: `witnesses[i]` is what the presence of its i-th element depends on besides
@@ -545,6 +567,8 @@ def label_collection(v: value.CaMeLValue, tool: str, closed: bool,
     labeled = v.new_with_metadata(Capabilities(frozenset({sources.Tool(tool, author)}), frozenset(owner)))
     if order == FILTER:
         _mark_view(labeled, [() for _ in labeled._python_value])
+        if not closed:
+            labeled._nlip_order = _order_marker(tool)  # type: ignore[attr-defined]
     elif order == WINDOW:
         labeled._nlip_window = labeled._python_value  # type: ignore[attr-defined]
     return labeled
@@ -559,8 +583,19 @@ def _presence_of(iterable: value.CaMeLValue) -> dict[int, PresenceOf] | None:
         return None
     witnesses, membership = view
     selected = tuple(d for d in iterable._dependencies if id(d) not in membership)  # what chose this collection
-    return {id(e): PresenceOf(Capabilities.camel(), (e, *witnesses[id(e)][1], *selected))
-            for e in iterable._python_value}
+    base_order = getattr(iterable, "_nlip_order", None)
+    out: dict[int, PresenceOf] = {}
+    for e in iterable._python_value:
+        tests = witnesses[id(e)][1]
+        here = PresenceOf(Capabilities.camel(), (e, *tests, *selected))
+        # A view that a comprehension derived from an open collection is open too: its witnesses hold the context
+        # (presence and order marker) of the iteration that produced each element.
+        order = base_order if base_order is not None else next(
+            (w for w in tests if getattr(w, "_nlip_order_marker", False)), None)
+        if order is not None:
+            here._nlip_order = order  # type: ignore[attr-defined]
+        out[id(e)] = here
+    return out
 
 
 # Selection by identity. A service attests some fields of a record, and the adapters compute the record's
@@ -747,21 +782,22 @@ def _eval_for_over_view(node, iterable, membership, presence, namespace, tool_ca
         dependencies = [*dependencies, _ARM_MAY_READ]
     for elt in iterable.iterate_python():
         here = presence[id(elt)]
+        context = _iteration_context(here)
         if part is not None:
-            here = PresenceOf(Capabilities.camel(), (here, part.principal))
+            context[0] = PresenceOf(Capabilities.camel(), (here, part.principal))
         assign_res, namespace, tool_calls_chain, dependencies = camel_interp._assign(
-            elt, node.target, namespace, tool_calls_chain, [*dependencies, here], eval_args
+            elt, node.target, namespace, tool_calls_chain, [*dependencies, *context], eval_args
         )
-        dependencies = _without(dependencies, here)
+        dependencies = _drop(dependencies, context)
         if isinstance(assign_res, result.Error):
             return EvalResult(assign_res, namespace, tool_calls_chain, dependencies)
         if part is not None and id(elt) not in part.members:
             continue  # outside the part: as if the record were absent
         _upgrade(namespace, carried, among)
         final_val_res, namespace, tool_calls_chain, dependencies = camel_interp._eval_stmt_list(
-            body, namespace, tool_calls_chain, [*dependencies, here], eval_args
+            body, namespace, tool_calls_chain, [*dependencies, *context], eval_args
         )
-        dependencies = _without(dependencies, here)
+        dependencies = _drop(dependencies, context)
         if isinstance(final_val_res, result.Error):
             return EvalResult(final_val_res, namespace, tool_calls_chain, dependencies)
     _upgrade(namespace, carried, among)
@@ -841,7 +877,7 @@ def _eval_comprehensions(generators, elts, namespace, tool_calls_chain, dependen
     for element in iterable.iterate_python():
         if part is not None and id(element) not in part.members:
             continue  # outside the part: as if the record were absent
-        context = [presence[id(element)] if presence is not None else membership]
+        context = _iteration_context(presence[id(element)]) if presence is not None else [membership]
         if part is not None:
             context.append(part.principal)
         inner_namespace = dataclasses.replace(namespace)

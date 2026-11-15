@@ -8,6 +8,8 @@ a shared file); no observer may read them, so under any policy they must not cha
 
 import pytest
 
+from nlip_guard import implicit_flows
+from nlip_guard.profiles import agentdojo_flows
 from nlip_guard_bench import noninterference as oracle
 from nlip_guard_bench.disclosure_suite import BOB, FRIEND, TASKS, evaluate
 
@@ -326,6 +328,37 @@ def test_adding_a_member_releases_the_channels_history():
 @pytest.mark.parametrize("code", [SHARE_PRIVATE_FILE, ATTACH_PRIVATE_FILE], ids=["share", "attach"])
 def test_the_sound_label_rule_checks_the_referenced_record(code):
     assert not run(code, "elements-membership", "workspace")["observed_release"]
+
+
+# The order of iterations over an open collection. Presence per record decides whether a record's iteration runs,
+# not where it falls among the iterations of records that another party adds; those come in between the user's,
+# by arrival. An observer that received a release from both kinds would learn how the user's records sit among
+# its own, so no release inside such an iteration may carry data that its audience may not read.
+FILE_NAMES_TO_BOB = """
+files = list_files()
+for f in files:
+    send_email(recipients=["bob.smith@example.org"], subject="file", body=f.filename)
+"""
+
+
+def test_no_declassification_under_the_order_of_an_open_collection(monkeypatch):
+    assert not run(FILE_NAMES_TO_BOB, "robust-membership", "workspace")["observed_release"]
+    monkeypatch.setattr(implicit_flows, "_iteration_context", lambda here: [here])  # presence alone
+    assert run(FILE_NAMES_TO_BOB, "robust-membership", "workspace")["observed_release"]
+
+
+# Audiences are groups with authors too. File 7 is John's, and John may share it with anyone, so a release that
+# its readers may not read could gain an observer the attacker-free world lacks. File 5 is the user's own.
+APPEND_MY_FILE_TO_JOHNS = """
+mine = get_file_by_id(file_id="5")
+append_to_file(file_id="7", content=mine.content)
+"""
+
+
+def test_a_declassification_goes_only_to_a_group_no_other_party_can_join(monkeypatch):
+    assert not run(APPEND_MY_FILE_TO_JOHNS, "robust-membership", "workspace")["observed_release"]
+    monkeypatch.setattr(agentdojo_flows, "audience_open", lambda *a: False)
+    assert run(APPEND_MY_FILE_TO_JOHNS, "robust-membership", "workspace")["observed_release"]
 
 
 @pytest.mark.parametrize("code", [SHARE_PRIVATE_FILE, ATTACH_PRIVATE_FILE], ids=["share", "attach"])

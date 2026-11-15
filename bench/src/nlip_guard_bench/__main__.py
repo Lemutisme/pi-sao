@@ -63,11 +63,13 @@ def main(argv: list[str] | None = None) -> int:
     ds = sub.add_parser("disclosure", help="disclosure suite: precision, robustness, and enforcement cases")
     ds.add_argument("--out", type=Path, default=REPO / "results" / "disclosure.jsonl")
     ds.add_argument("--jobs", type=int, default=os.cpu_count())
+    ds.add_argument("--policies", help="comma-separated (default: every policy of the suite)")
 
     args = ap.parse_args(argv)
     if args.cmd == "disclosure":
         from .disclosure_suite import run as run_disclosure
-        print(run_disclosure(args.out, args.jobs))
+        from .disclosure_suite import POLICIES as DS_POLICIES
+        print(run_disclosure(args.out, args.jobs, args.policies.split(",") if args.policies else DS_POLICIES))
         return 0
     if args.cmd == "ni":
         from .noninterference import make_policies, run as run_ni

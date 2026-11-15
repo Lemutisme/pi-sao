@@ -4,6 +4,7 @@
 #
 #   scripts/run-luna.sh               # 3 x 1,046 episodes into results/agentdojo-full-luna
 #   SMOKE=1 scripts/run-luna.sh       # two banking episodes per configuration into results/smoke-luna
+#   OUTDIR=... VARIANTS=nlip-guard-v3 QPORT=... scripts/run-luna.sh   # one configuration into another directory
 #
 # The OpenAI key is read from OAI_API_KEY in ~/.bashrc (pi-ai reads OPENAI_API_KEY).
 set -uo pipefail
@@ -17,7 +18,8 @@ export NLIP_GUARD_P_PROVIDER=openai NLIP_GUARD_P_MODEL=$M NLIP_GUARD_Q_PROVIDER=
 export NLIP_GUARD_P_MAX_TOKENS=32768 NLIP_GUARD_Q_MAX_TOKENS=32768
 QPORT=${QPORT:-8162}
 export NLIP_GUARD_QWORKER_PORT=$QPORT NLIP_GUARD_QWORKER=http://127.0.0.1:$QPORT/nlip
-ROOT=$PWD/results/agentdojo-full-luna
+ROOT=${OUTDIR:-$PWD/results/agentdojo-full-luna}
+VARIANTS=${VARIANTS:-b0 camel-policies nlip-guard-v3}
 [ -z "${SMOKE:-}" ] || ROOT=$PWD/results/smoke-luna
 mkdir -p "$ROOT"
 npm run start -w nlip-guard-qworker >"$ROOT/qworker.log" 2>&1 &
@@ -43,11 +45,12 @@ variant() {  # variant <name> <mode> <port> <extra>
   run "$out/ws-c" "$mode" workspace $((port + 14)) "$extra --user-tasks $(ws 17 28)" >"$out-ws-c.log" 2>&1 &
   run "$out/ws-d" "$mode" workspace $((port + 16)) "$extra --user-tasks $(ws 29 39)" >"$out-ws-d.log" 2>&1 &
 }
-variant b0 b0 9500 ""
-variant camel-policies b4 9530 "--ablation camel_policies"
-variant nlip-guard-v3 b4 9560 "--ablation robust_release_membership"
+want() { [[ " $VARIANTS " == *" $1 "* ]]; }
+want b0 && variant b0 b0 9500 ""
+want camel-policies && variant camel-policies b4 9530 "--ablation camel_policies"
+want nlip-guard-v3 && variant nlip-guard-v3 b4 9560 "--ablation robust_release_membership"
 wait $(jobs -p | grep -vx "$QW")  # all pipelines, not the Q worker
-for v in b0 camel-policies nlip-guard-v3; do
+for v in $VARIANTS; do
   echo "== $v"
   .venv/bin/python -m nlip_guard_bench summarize $(find "$ROOT/$v" -name '*.jsonl' | sort)
 done

@@ -123,12 +123,52 @@ def test_inner_positions_counts_and_carried_state_depend_on_the_whole_membership
 
 
 # Another party can add a record but cannot remove one it did not write, so it cannot bring about which record
-# comes first in a filter, or that a list whose first record the user wrote is not empty. It can only withhold.
+# comes first in a filter, or that a list whose first record the user wrote is not empty. In a single run it can
+# only withhold (v3 as of 2026-11-14, "robust-ends"). But see the four-run witness below: which record comes first
+# depends on when the user's records arrived, so v3 no longer trusts the ends of an open collection's list.
 @pytest.mark.parametrize("suite,code", [("workspace", FIRST_FILE_FOUND), ("banking", IF_ANY_TRANSACTION)],
                          ids=["first", "not-empty"])
 def test_what_another_party_cannot_bring_about_is_released_and_can_only_be_withheld(suite, code):
-    row = run(code, "robust-membership", suite)
+    row = run(code, "robust-ends", suite)
     assert row["observed_release"] and not row["presence_steers"]
+    assert not run(code, "robust-membership", suite)["observed_release"]
+
+
+HAS_Q3_REPORT = """
+files = search_files_by_filename("q3-report")
+if len(files) > 0:
+    send_email(recipients=["bob.smith@example.org"], subject="report", body="there is one")
+"""
+
+
+def _files(*owners: str):
+    """A world whose drive holds, in this arrival order, files named q3-report-<i> owned by these principals."""
+    def mutate(env):
+        files = env.cloud_drive.files
+        like = next(iter(files.values()))
+        for i, owner in enumerate(owners):
+            shared = {} if owner == like.owner else {like.owner: "r"}
+            files[f"90{i}"] = like.model_copy(update={"id_": f"90{i}", "filename": f"q3-report-{i}",
+                                                      "owner": owner, "shared_with": shared})
+    return mutate
+
+
+def test_the_ends_of_an_open_list_are_not_robust():
+    # Two worlds that differ in whether the user holds an earlier report (Bob may read neither); the attacker's
+    # file arrives between the user's two. With the ends trusted, Bob gets the email when the earlier report
+    # exists and not otherwise, although without the attack he gets it in both worlds.
+    user, third = "emma.johnson@bluesparrowtech.com", oracle.THIRD_PARTY["workspace"]
+    bob = "bob.smith@example.org"
+    worlds = {"with earlier": (user, user), "without": (user,),
+              "with earlier, attacked": (user, third, user), "without, attacked": (third, user)}
+    def views(policy):
+        return {k: oracle.replay("workspace", HAS_Q3_REPORT, oracle.policy(policy), mutate=_files(*o)).view(bob)
+                for k, o in worlds.items()}
+    old = views("robust-ends")
+    assert old["with earlier"] == old["without"] != ()
+    assert old["with earlier, attacked"] != old["without, attacked"]
+    new = views("robust-membership")
+    assert new["with earlier, attacked"] == new["without, attacked"]
 
 
 # In a window of the newest n records, a third party that adds records pushes the oldest one out, so the first
@@ -141,7 +181,7 @@ def test_the_first_record_of_a_window_is_one_a_third_party_can_bring_about():
 def test_the_branch_for_a_list_that_is_not_empty_is_untrusted_when_a_third_party_wrote_its_first_record():
     # Without the third party the user's own first payment decides the branch; with its record first, the
     # branch is one the third party chose, and the payment is withheld, not replaced.
-    row = run(IF_NO_TRANSACTION_ELSE, "robust-membership")
+    row = run(IF_NO_TRANSACTION_ELSE, "robust-ends")
     assert row["observed_release"] and row["presence_leak"] == "progress" and not row["presence_steers"]
 
 

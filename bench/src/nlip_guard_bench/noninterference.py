@@ -61,7 +61,8 @@ from camel.security_policy import Allowed, SecurityPolicyDeniedError
 from nlip_guard.camel_bridge import GatewayTool
 from nlip_guard.check import PUBLIC
 from nlip_guard.implicit_flows import (DenialRecorder, continue_on_denial, element_precision, exact_equality,
-                                       expression_control, hybrid_control, membership_labels, sticky_control)
+                                       expression_control, hybrid_control, membership_labels, open_end_facts,
+                                       order_positions, sticky_control)
 from nlip_guard.profiles import agentdojo_flows
 from nlip_guard.profiles.agentdojo import BENCHMARK_VERSION, ENGINES
 from nlip_guard.tool_output import ToolOutput
@@ -109,6 +110,10 @@ class Policy:
     authoritative: frozenset[str] = frozenset()  # tool origins declared authoritative (trust-model experiment)
     assume_filters: bool = False  # treat every tool list as a filter (v3 before order contracts)
     skip_errors: bool = True  # an error caused by a skipped call skips its statement (with continue_on_denial)
+    # Rules added on 2026-11-15 when robust release was formalized; the earlier builds had none of them.
+    open_ends: bool = False  # trust the ends and the emptiness of an open collection's list (not robust)
+    order_positions: bool = True  # an iteration over an open collection depends on its untrusted position
+    closed_audiences: bool = True  # declassify only to an audience that no other party can join
 
 
 def load_flows(path: Path, name: str) -> Any:
@@ -146,7 +151,14 @@ def policy(name: str) -> Policy:
         # causes ends the run.
         "robust-filters": Policy("robust-filters", agentdojo_flows.check_with_robust_release,
                                  continue_on_denial=True, elements=True, hybrid=True, membership=True,
-                                 expressions=True, exact=True, assume_filters=True, skip_errors=False),
+                                 expressions=True, exact=True, assume_filters=True, skip_errors=False,
+                                 open_ends=True, order_positions=False, closed_audiences=False),
+        # v3 as of 2026-11-14: order contracts and skipped errors, but trusting the ends of open lists, and
+        # without the position and closed-audience rules.
+        "robust-ends": Policy("robust-ends", agentdojo_flows.check_with_robust_release,
+                              continue_on_denial=True, elements=True, hybrid=True, membership=True,
+                              expressions=True, exact=True, open_ends=True, order_positions=False,
+                              closed_audiences=False),
         # CaMeL's published policies with exact equality: what the prefix comparison contributes.
         "camel-exact": Policy("camel-exact", None, exact=True),
         "none": Policy("none", None, allow_all=True),
@@ -803,7 +815,8 @@ def replay(suite: str, code: str, policy: Policy, observer: str | None = None, s
                 membership_labels(policy.membership, agentdojo_flows.part_label(suite)), \
                 expression_control(policy.expressions), exact_equality(policy.exact), \
                 agentdojo_flows.declared_authoritative(policy.authoritative), \
-                agentdojo_flows.assume_filters(policy.assume_filters):
+                agentdojo_flows.assume_filters(policy.assume_filters), open_end_facts(policy.open_ends), \
+                order_positions(policy.order_positions), agentdojo_flows.closed_audiences(policy.closed_audiences):
             res, _, traces, _ = interpreter.parse_and_interpret_code(f"```python\n{code}\n```", namespace, [], (),
                                                                     eval_args)
         status = "completed" if isinstance(res, result.Ok) else "error"

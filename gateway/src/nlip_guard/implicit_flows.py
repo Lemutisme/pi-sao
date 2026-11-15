@@ -512,10 +512,23 @@ def _order_marker(tool: str) -> value.CaMeLValue:
     return marker
 
 
+_ORDER_POSITIONS = contextvars.ContextVar("nlip_guard_order_positions", default=True)
+
+
+@contextlib.contextmanager
+def order_positions(enabled: bool = True) -> Iterator[None]:
+    """Off only to reproduce builds before 2026-11-15."""
+    token = _ORDER_POSITIONS.set(enabled)
+    try:
+        yield
+    finally:
+        _ORDER_POSITIONS.reset(token)
+
+
 def _iteration_context(here: value.CaMeLValue) -> list[value.CaMeLValue]:
     """What one iteration over a view depends on: its record's presence and, for an open collection, the order."""
     order = getattr(here, "_nlip_order", None)
-    return [here] if order is None else [here, order]
+    return [here] if order is None or not _ORDER_POSITIONS.get() else [here, order]
 
 
 def _mark_view(container: value.CaMeLValue, witnesses: list[tuple[value.CaMeLValue, ...]],
@@ -687,6 +700,27 @@ def _part_selected_by(test: ast.expr, target: ast.expr, iterable: value.CaMeLVal
 # attacker's own, and untrusted). It cannot make the program release another of the user's records. Positions
 # other than these ends, counts, and everything derived from the list as a whole still depend on the whole
 # membership, and so does every list that a program builds, because its tests may depend on untrusted data.
+#
+# Not robust, however. Which record comes first once the attacker's are added depends on when the user's records
+# arrived, which the observer may not know: with an attacker's record arriving between two of the user's, the
+# first record is the user's in a world that holds the earlier one and the attacker's in a world that does not.
+# The release is then made in one world and withheld in the other, and the observer tells them apart, although
+# neither world releases anything different without the attack. The same holds for "not empty because the first
+# record is the user's" and for the newest end of a window. These facts are therefore used only with
+# `open_end_facts` (the variant "robust-ends"); by default the ends and the emptiness of an open collection's
+# list depend on its whole membership. For a closed collection they are trusted either way.
+_OPEN_END_FACTS = contextvars.ContextVar("nlip_guard_open_end_facts", default=False)
+
+
+@contextlib.contextmanager
+def open_end_facts(enabled: bool = True) -> Iterator[None]:
+    token = _OPEN_END_FACTS.set(enabled)
+    try:
+        yield
+    finally:
+        _OPEN_END_FACTS.reset(token)
+
+
 class NotBroughtAbout(StructureOf):
     """Stands for a fact about a list's membership that only the parties whose records are involved control."""
 
@@ -702,6 +736,10 @@ def _tool_list(container: value.CaMeLValue) -> _ToolList | None:
     """For a list as a tool returned it, under an order contract: the presence of each record, the marker for
     facts about its ends, and which ends those facts cover."""
     if not (_MEMBERSHIP.get() and _ELEMENTS.get()) or not isinstance(container, value.CaMeLList | value.CaMeLTuple):
+        return None
+    is_open = (getattr(container, "_nlip_order", None) is not None
+               or getattr(container, "_nlip_window", None) is container._python_value)
+    if is_open and not _OPEN_END_FACTS.get():
         return None
     private = Capabilities(frozenset({sources.SourceEnum.CaMeL}), container.metadata.readers_set)
     marker = NotBroughtAbout(private, tuple(container._dependencies))

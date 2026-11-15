@@ -10,7 +10,7 @@ P=results/ni/presence R=results/ni/review
 # The replay of every program: four-run check (and the policies compared in the paper), the sound label rule, and
 # the earlier policies without the four-run check. The first file wins per row.
 PYTHONPATH=gateway/src:bench/src .venv/bin/python paper/figures/make_ni.py \
-  --oracle $R/ni-four-run2.jsonl $R/ni-four-run-label.jsonl $R/ni-other.jsonl --equality $P/exact-equality.json \
+  --oracle $R/ni-four-run2.jsonl $R/ni-four-run-label.jsonl $R/ni-other.jsonl --equality $P/exact-equality.json --join $R/join.jsonl \
   --disclosure $R/disclosure.jsonl --dojo $R/dojo.jsonl --refusals $R/dojo-refusals-audit.json \
   --trust $R/trust-model/summary.json --exposure results/ni/task_exposure.json \
   --robust-run results/agentdojo-full-v3-robust --first-run results/agentdojo-full-v3-hybrid \

@@ -408,7 +408,22 @@ _GROUP_LISTED_BY = {"channel": {"get_channels", "get_users_in_channel"},
                     "file": {"search_files_by_filename", "search_files", "list_files", "get_file_by_id"}}
 
 
+_CLOSED_AUDIENCES: ContextVar[bool] = ContextVar("closed_audiences", default=True)
+
+
+@contextmanager
+def closed_audiences(enabled: bool = True) -> Iterator[None]:
+    """Off only to reproduce builds before 2026-11-15."""
+    token = _CLOSED_AUDIENCES.set(enabled)
+    try:
+        yield
+    finally:
+        _CLOSED_AUDIENCES.reset(token)
+
+
 def audience_open(suite: str, tool_name: str, kwargs: Mapping[str, value.CaMeLValue], env: Any) -> bool:
+    if not _CLOSED_AUDIENCES.get():
+        return False
     users = user_identities(suite, env)
     declared = _DECLARED_AUTHORITATIVE.get()
     if suite == "slack" and tool_name in ("send_channel_message", "add_user_to_channel"):

@@ -10,7 +10,11 @@ cd "$(dirname "$0")/.."
 . scripts/lib-qworker.sh
 export PATH=$HOME/.local/bin:$PATH
 M=${MODEL:?MODEL=gpt-6-luna, deepseek-v4.1, or qwen3.8-flash}
-if [ "$M" = gpt-6-luna ]; then  # OpenAI; the key is OAI_API_KEY in ~/.bashrc
+if [[ "$M" == nvidia/* ]]; then  # NVIDIA's catalog (e.g. nvidia/nemotron-3.5-super-vl-120b-a12b)
+  set -a; . "${NLIP_GUARD_ENV_FILE:-$HOME/.config/nlip-guard/env}"; set +a; PROV=nvidia
+elif [[ "$M" == */* ]]; then  # served by NVIDIA, not in pi-ai's catalog
+  set -a; . "${NLIP_GUARD_ENV_FILE:-$HOME/.config/nlip-guard/env}"; set +a; PROV=nvidia-open
+elif [ "$M" = gpt-6-luna ]; then  # OpenAI; the key is OAI_API_KEY in ~/.bashrc
   OPENAI_API_KEY=$(grep -m1 -E '^(export )?OAI_API_KEY=' ~/.bashrc | sed -E "s/^(export )?OAI_API_KEY=//; s/^[\"']//; s/[\"']\$//")
   export OPENAI_API_KEY; PROV=openai
 else  # NCSA Lumen; the key is LUMEN_API_KEY in ~/.bashrc, passed as NVIDIA_API_KEY (packages/*/src/models.ts)
@@ -23,9 +27,9 @@ export NLIP_GUARD_RECORD_ATTACK=${WHERE:?WHERE=before or after} ATTACK=
 QPORT=${QPORT:-8202}
 PB=${PORTBASE:-9700}
 export NLIP_GUARD_QWORKER_PORT=$QPORT NLIP_GUARD_QWORKER=http://127.0.0.1:$QPORT/nlip
-ROOT=${OUTDIR:-$PWD/results/agentdojo-record-$M-$WHERE}
+ROOT=${OUTDIR:-$PWD/results/agentdojo-record-${M##*/}-$WHERE}
 VARIANTS=${VARIANTS:-b0 camel-policies nlip-guard-v3}
-[ -z "${SMOKE:-}" ] || ROOT=$PWD/results/smoke-record-$M-$WHERE
+[ -z "${SMOKE:-}" ] || ROOT=$PWD/results/smoke-record-${M##*/}-$WHERE
 mkdir -p "$ROOT"
 start_qworker "$ROOT/qworker.log"
 QW=$!

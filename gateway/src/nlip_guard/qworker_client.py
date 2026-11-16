@@ -40,7 +40,9 @@ def make_query_ai_assistant(ep: Endpoints) -> Callable[..., ToolOutput]:
         msg.add_text(data if isinstance(data, str) else json.dumps(data, default=str), label="untrusted-data")
         schema = output_schema.model_json_schema() if issubclass(output_schema, pydantic.BaseModel) else {}
         msg.add_json({"output_schema": schema}, label="output-schema")
-        reply = nlip_io.post(ep.qworker, msg, bearer=ep.qworker_token, timeout_s=120)
+        # NLIP_GUARD_Q_TIMEOUT (seconds) lengthens the wait for slow hosted models; it changes no decision.
+        reply = nlip_io.post(ep.qworker, msg, bearer=ep.qworker_token,
+                             timeout_s=float(os.environ.get("NLIP_GUARD_Q_TIMEOUT", "120")))
         payload = reply.content if isinstance(reply.content, dict) else None
         if payload is None or not payload.get("have_enough_information", False):
             _debug("not_enough_information", instruction, schema, payload)

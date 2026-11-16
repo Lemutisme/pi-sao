@@ -165,6 +165,14 @@ every selecting tool returns a list; proof sketch in Appendix "Proof Sketch". Wr
   scripts/oracle/utility-baseline.json` replays the pinned corpus offline and exits 1 on a task the baseline
   completes and the current code does not (unless listed under expected_losses); run it before every rule
   change, `--update` after a reviewed one. `utility_regression.py RUN OLD NEW OUT` diffs two policies.
+- **Selection dilemma (2026-11-16).** Planner style decides which flows the defense faces: of the final v3 programs,
+  luna passes a whole tool list to Q in 65% (Nemotron 22%) and compares record fields in the program in 8% (18%).
+  Flow-aware planner guidance (`NLIP_GUARD_FLOW_GUIDANCE=1`, packages/pi-nlip-guard/src/extension/planner-prompt.ts)
+  moves luna's selection into the program (whole list to Q 57%→27%, field predicates 6%→30%, positional 12%→5% in
+  the record-attack runs) and cuts v3's denied episodes 25%→20% of the full run, but wrong results rise 25%→29% and
+  errors 17%→23%, so completion falls 34%→29% (CaMeL's policies: 30%→26%) (`results/agentdojo-full-luna-guided`).
+  Selection by the quarantined model is informed but untrusted; selection by the planner is trusted but blind.
+  Guided planners under the live record attack: no steering under CaMeL or v3 (`results/agentdojo-record-luna-guided-*`).
 - The 2026-11-14 v3 rows are reused as `robust-ends` (`results/ni/v3b/ni-four-run-ends.jsonl`); the full run that
   trusted the ends is `agentdojo-full-v3-final` (`V3pre` in make_data).
 - Course version frozen as tag `course-ready-2026-11-15` in the paper repo (before the reframe).

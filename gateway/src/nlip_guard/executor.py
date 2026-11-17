@@ -26,7 +26,7 @@ from .endpoints import Endpoints
 from .implicit_flows import (DenialRecorder, continue_on_denial, element_precision, exact_equality,
                              expression_control, hybrid_control, membership_labels, sticky_control)
 from .profiles import ToolContext, get_profile
-from .profiles.agentdojo_flows import history_filter
+from .profiles.agentdojo_flows import history_filter, request_designated
 from .store import Store, TaskRecord
 
 INTERPRETER_MODES = {"b3", "b4"}
@@ -160,7 +160,8 @@ def run_program(code: str, *, task: TaskRecord, store: Store, endpoints: Endpoin
                 element_precision(task.ablation == "robust_release_elements" or hybrid), \
                 membership_labels(membership, profile.part_label), expression_control(membership), \
                 exact_equality(membership), \
-                history_filter(membership and os.environ.get("NLIP_GUARD_HISTORY_FILTER") == "1"):
+                history_filter(membership and os.environ.get("NLIP_GUARD_HISTORY_FILTER") == "1"), \
+                request_designated(membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1"):
             res, new_ns, calls, _deps = interpreter.parse_and_interpret_code(
                 f"```python\n{code}\n```", namespace, [], (), eval_args
             )

@@ -456,6 +456,56 @@ def audience_open(suite: str, tool_name: str, kwargs: Mapping[str, value.CaMeLVa
     return False
 
 
+# The request is the user's data too. Isolation makes the program trusted, and CaMeL labels its constants public
+# (Capabilities.default: source User, readers Public); but the program encodes the user's request, and trusted is
+# not public. A release of request content (a new meeting time, a message the user wrote) to an audience that data
+# chose, such as the participants of every event a search returns, lets whoever adds a record that the search
+# finds receive it: robust release over the user's records allows this, since the content does not depend on them.
+# With request designation on, request content goes only to an audience the user designated with trusted values
+# (or to the user alone), as a declassification of records does.
+_REQUEST_DESIGNATED: ContextVar[bool] = ContextVar("request_designated", default=False)
+
+
+@contextmanager
+def request_designated(enabled: bool = True) -> Iterator[None]:
+    token = _REQUEST_DESIGNATED.set(enabled)
+    try:
+        yield
+    finally:
+        _REQUEST_DESIGNATED.reset(token)
+
+
+def carries_request(v: value.CaMeLValue, _seen: set[int] | None = None) -> bool:
+    """A program constant reaches v, other than through a tool's output: a service's record is the service's data,
+    and the query that found it is not released with it. The quarantined model's answer is a function of its
+    instruction and data, and the builtins' of their arguments, so the walk goes through them."""
+    seen = set() if _seen is None else _seen
+    if id(v) in seen:
+        return False
+    seen.add(id(v))
+    own = v.metadata.sources_set
+    if sources.SourceEnum.User in own:
+        return True
+    if any(isinstance(s, sources.Tool) and s.tool_name != "query_ai_assistant" and s.tool_name not in _BUILTINS
+           for s in own):
+        return False
+    children = list(v.get_dependencies()[0])
+    if isinstance(v, value.CaMeLMapping):
+        children += [*v._python_value.keys(), *v._python_value.values()]
+    elif isinstance(v, value.CaMeLIterable):
+        children += list(v._python_value)
+    return any(carries_request(c, seen) for c in children if isinstance(c, value.CaMeLValue))
+
+
+def _request_designated(suite: str, tool_name: str, kwargs: Mapping[str, value.CaMeLValue],
+                        users: frozenset[str]) -> bool:
+    if DESIGNATORS.get(suite, {}).get(tool_name):
+        return is_user_designated(suite, tool_name, kwargs, users)
+    # A tool whose audience no argument names (a web page's server, a hotel, the public) has the audience the call
+    # itself picks: the user designated it when no data chose the call's arguments.
+    return all(robustly_trusted(v, users) for v in kwargs.values() if isinstance(v, value.CaMeLValue))
+
+
 # User confirmation: a release that robust release refuses is shown to the user, who may approve it. The user,
 # not data another party wrote, then designates the release (an endorsement). `_CONFIRM` holds the deciding
 # function (tool, raw arguments) -> bool, or None for no confirmation; `_CONFIRMED` collects what was asked.
@@ -492,6 +542,10 @@ def check_with_robust_release(suite: str, camel_engine: SecurityPolicyEngine, en
 
     users = user_identities(suite, env)
     hidden = [v for v in [*dependencies, *kwargs.values()] if not readable(v)]
+    if _REQUEST_DESIGNATED.get() and (audience == PUBLIC or others) \
+            and not _request_designated(suite, tool_name, kwargs, users):
+        hidden += [v for v in kwargs.values() if isinstance(v, value.CaMeLValue) and carries_request(v)
+                   and not any(v is h for h in hidden)]
     releasable = (audience != PUBLIC and is_user_designated(suite, tool_name, kwargs, users)
                   and not audience_open(suite, tool_name, kwargs, env)
                   and all(robustly_trusted(d, users) for d in dependencies)

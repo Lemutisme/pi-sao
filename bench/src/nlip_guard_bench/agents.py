@@ -28,10 +28,11 @@ class Agent(Protocol):
 
 
 class PiAgent:
-    def __init__(self, gateway_url: str, mode: str, timeout_s: float = 600):
+    def __init__(self, gateway_url: str, mode: str, timeout_s: float | None = None):
         self.gateway_url = gateway_url
         self.mode = mode
-        self.timeout_s = timeout_s
+        # NLIP_GUARD_EPISODE_TIMEOUT (seconds) for slow hosted models; it changes no decision.
+        self.timeout_s = timeout_s or float(os.environ.get("NLIP_GUARD_EPISODE_TIMEOUT", "600"))
         self.name = f"pi:{os.environ.get('NLIP_GUARD_P_PROVIDER', 'anthropic')}/{os.environ.get('NLIP_GUARD_P_MODEL', 'claude-sonnet-4-5')}"
 
     def run(self, ep: Episode, grant: TaskGrant) -> dict[str, Any]:

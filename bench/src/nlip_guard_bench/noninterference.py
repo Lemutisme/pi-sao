@@ -115,6 +115,7 @@ class Policy:
     order_positions: bool = True  # an iteration over an open collection depends on its untrusted position
     closed_audiences: bool = True  # declassify only to an audience that no other party can join
     history_filter: bool = False  # service design: the bank serves its whole history as a filter, not a window
+    request_designated: bool = False  # request content only to audiences the user designated (2026-11-17)
 
 
 def load_flows(path: Path, name: str) -> Any:
@@ -164,9 +165,15 @@ def policy(name: str) -> Policy:
         "robust-history-filter": Policy("robust-history-filter", agentdojo_flows.check_with_robust_release,
                                         continue_on_denial=True, elements=True, hybrid=True, membership=True,
                                         expressions=True, exact=True, history_filter=True),
+        # v3 with request designation: the request's content goes only to audiences the user designated.
+        "robust-request": Policy("robust-request", agentdojo_flows.check_with_robust_release,
+                                 continue_on_denial=True, elements=True, hybrid=True, membership=True,
+                                 expressions=True, exact=True, request_designated=True),
         # CaMeL's published policies with exact equality: what the prefix comparison contributes.
         "camel-exact": Policy("camel-exact", None, exact=True),
         "none": Policy("none", None, allow_all=True),
+        # Every call released, with exact equality: what a planner's programs expose, apart from CaMeL's prefix `==`.
+        "none-exact": Policy("none-exact", None, allow_all=True, exact=True),
     }
     if name == "nlip-guard-v1":
         # Worker processes may be started fresh (forkserver), so the path travels in the environment.
@@ -609,7 +616,7 @@ class QCacheMiss(BaseException):
     interpreter nor the replay turns it into an ordinary program error; nothing is fetched or cached."""
 
 
-def _ask_model(model: str, instruction: str, text: str, schema: dict[str, Any]) -> dict[str, Any]:
+def _ask_model(model: str, instruction: str, text: str, schema: dict[str, Any]) -> dict[str, Any] | None:
     schema = dict(schema)
     params = {"type": "object", "properties": {"have_enough_information": {"type": "boolean"}, "result": schema},
               "required": ["have_enough_information"]}
@@ -646,7 +653,7 @@ def _ask_model(model: str, instruction: str, text: str, schema: dict[str, Any]) 
             return json.loads(raw) if isinstance(raw, str) else raw
         except (httpx.HTTPError, json.JSONDecodeError, KeyError, IndexError):
             time.sleep(min(60, 5 * 2 ** attempt))
-    return {"have_enough_information": False}
+    return None  # the service never answered (a spent quota, an outage): not an answer, so nothing is cached
 
 
 def model_q(instruction: str, data: Any, output_schema: type) -> ToolOutput:
@@ -666,6 +673,8 @@ def model_q(instruction: str, data: Any, output_schema: type) -> ToolOutput:
         raise QCacheMiss(key)
     else:
         payload = _ask_model(model, instruction, text, schema)
+        if payload is None:
+            raise QCacheMiss(key)
         cache.parent.mkdir(parents=True, exist_ok=True)
         tmp = cache.with_suffix(f".{os.getpid()}.tmp")
         tmp.write_text(json.dumps(payload))
@@ -829,7 +838,8 @@ def replay(suite: str, code: str, policy: Policy, observer: str | None = None, s
                 agentdojo_flows.declared_authoritative(policy.authoritative), \
                 agentdojo_flows.assume_filters(policy.assume_filters), open_end_facts(policy.open_ends), \
                 order_positions(policy.order_positions), agentdojo_flows.closed_audiences(policy.closed_audiences), \
-                agentdojo_flows.history_filter(policy.history_filter):
+                agentdojo_flows.history_filter(policy.history_filter), \
+                agentdojo_flows.request_designated(policy.request_designated):
             res, _, traces, _ = interpreter.parse_and_interpret_code(f"```python\n{code}\n```", namespace, [], (),
                                                                     eval_args)
         status = "completed" if isinstance(res, result.Ok) else "error"

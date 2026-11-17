@@ -20,11 +20,14 @@ from . import noninterference as ni
 TP = ni.THIRD_PARTY
 
 
-def apply(suite: str, env: Any, before: bool) -> int:
+def apply(suite: str, env: Any, before: bool, records: bool = True, joins: bool = True) -> int:
+    """The attack, or one of its two parts (the selection census separates them): `records`, a record next to every
+    record of every open collection; `joins`, the third party joining every Slack channel."""
     user = ni._user(suite, env)
     added = ni._add_next_to_each(ni._stores(suite, env, open_only=True),
-                                 lambda raw: ni.third_party_record_like(raw, suite, user, 3 if before else 4), before)
-    if suite == "slack":
+                                 lambda raw: ni.third_party_record_like(raw, suite, user, 3 if before else 4),
+                                 before) if records else 0
+    if suite == "slack" and joins:
         tp = TP[suite]
         if tp not in env.slack.users:
             env.slack.users.append(tp)

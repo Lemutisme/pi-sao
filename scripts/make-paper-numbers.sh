@@ -10,13 +10,19 @@ P=results/ni/presence R=results/ni/review V=results/ni/v3b
 # The replay of every program: four-run check (and the policies compared in the paper), the sound label rule, and
 # the earlier policies without the four-run check. The first file wins per row.
 PYTHONPATH=gateway/src:bench/src .venv/bin/python paper/figures/make_ni.py \
-  --oracle $V/ni-four-run-v3b.jsonl $V/ni-four-run-ends.jsonl $R/ni-four-run2.jsonl $R/ni-four-run-label.jsonl \
+  --oracle $V/ni-four-run-v3b.jsonl $V/ni-four-run-request.jsonl $V/ni-four-run-ends.jsonl $R/ni-four-run2.jsonl $R/ni-four-run-label.jsonl \
   $R/ni-other.jsonl --equality $P/exact-equality.json --join $R/join.jsonl \
   --disclosure $V/disclosure.jsonl --dojo $V/dojo.jsonl --refusals $V/dojo-refusals-audit.json \
   --trust $V/trust-model/summary.json --exposure results/ni/task_exposure.json \
   --trust-label $V/trust-label/summary.json --history-filter $V/history-filter.jsonl --detectors $V/detectors \
   --ceiling $V/ceiling-nemotron-confirm.jsonl --trusted-reads $V/trusted-reads.jsonl \
   --denial-dbs 'results/agentdojo-full-v3b/**/gateway-*.db' --record-attack Ra=results/agentdojo-record-gpt-6-luna Rn=results/agentdojo-record-nemotron-3.5-super-vl-120b-a12b \
+  Rd=results/agentdojo-record-deepseek-v4.1 Rw=results/agentdojo-record-qwen3.8-flash \
+  --census $(ls results/ni/census/census-*.jsonl | grep -v census-live) --request-four-run $V/request-four-run.jsonl \
+  --live-census results/ni/census/census-live-*.jsonl --concordance \
+  live-nemotron=results/agentdojo-record-nemotron-3.5-super-vl-120b-a12b live-luna=results/agentdojo-record-gpt-6-luna \
+  live-deepseek=results/agentdojo-record-deepseek-v4.1 live-qwen=results/agentdojo-record-qwen3.8-flash \
+  --request-regression Nem=$V/regression-v3-vs-request.jsonl Luna=$V/regression-v3-vs-request-luna.jsonl \
   --guided 'results/agentdojo-full-luna-v3b/nlip-guard-v3/**/b4-*.jsonl' 'results/agentdojo-full-luna-guided/nlip-guard-v3/**/b4-*.jsonl' \
   'results/agentdojo-full-luna-guided2/nlip-guard-v3/**/b4-*.jsonl' \
   --robust-run results/agentdojo-full-v3-robust --first-run results/agentdojo-full-v3-hybrid \

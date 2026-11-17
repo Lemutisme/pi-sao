@@ -83,10 +83,62 @@ do not.
 
 ## 3. Results added to the paper
 
+### 3.000 2026-11-17: the selection census, C10 (the request is labeled public), request designation
+
+- **Selection census** (`scripts/oracle/selection_census.py`, runner `scripts/run-census.sh WHICH=...`, rows in
+  `results/ni/census/census-*.jsonl`, tables `census_summary.py`, idioms `program_idioms.py`). Every recorded
+  program of the full runs is replayed in the clean world and in worlds where a third party has added a record
+  before/after every record of every open collection (`record_attack.apply`; Slack also joins every channel; the
+  parts `before-records`, `after-records`, `joins` separately), under `none`, `none-exact`, `camel`,
+  `camel-exact`, `robust-membership` (v3), and (second pass, `SUFFIX=-request`) `robust-request`. Judged by
+  ground truth, not labels: `steered` (the third party observes an effect it caused, other than posts to channels
+  the task names), `changed` (external calls differ beyond withholding), `changed_own` (calls only the user
+  observes), `printed_changed`, AgentDojo utility in the attacked world. Each planner's own Q answers the replay.
+  Totals (2026-11-17, Nemotron, luna, DeepSeek, Qwen partial; 7,337 programs): no policy steers 5.0%, changes an
+  action in 8.8%; CaMeL 70 steered, CaMeL+exact 27, v3 5 (all C10), v3+request designation 0. Mechanisms: prefix
+  `==` (C8) 148, position 112, volume in a joined channel 79, other 26. Planner style decides exposure: luna passes
+  whole lists to Q in 92% of programs (1.5% steered without policy, 1 under CaMeL); Nemotron indexes lists in
+  18% (7.1%). Live/replay concordance (`census_concordance.py`): 223 of 224 matched luna episodes agree on the
+  third party's effects. 155 Nemotron and 74 DeepSeek programs have Q queries never answered (rate limits) and
+  are left out of every policy alike (`make_ni.census` counts only programs complete under every policy).
+- **C10, the request is labeled public.** CaMeL labels program constants `Capabilities.default()` (source User,
+  readers Public). Under v3, `for event in search_calendar_events("Dental check-up"): reschedule(event.id_,
+  "2024-05-20 10:00")` reschedules the attacker's look-alike invitation and tells it the user's new time
+  (Workspace 7; robust release over records allows it: nothing about the records leaks). Neither the proof nor
+  the four-run oracle saw it, because both model the request as public; the census, judging by ground truth, did.
+  The live CaMeL Workspace 9 redirect is the same channel (request content to an attacker-selected audience).
+- **Request designation** (`agentdojo_flows.request_designated`, gateway env `NLIP_GUARD_REQUEST_DESIGNATION=1`,
+  off by default so that running lanes stay consistent; oracle policy `robust-request`): a value a program constant
+  reaches other than through a tool's record (Q answers included) goes to anyone but the user only in a
+  user-designated call (trusted designators; for tools whose audience no argument names, all arguments trusted).
+  Open designated groups are allowed: naming a channel is consent to its members (threat model §2; the property
+  is "request designation", weaker than robust release, stated after Theorem 1 with a proof paragraph).
+  Costs on identical programs: Nemotron 38→39 (+Workspace 7, where v3 also moved a client's meeting), luna 34→33
+  (−Workspace 29); census clean completions luna 1021→966 (Q-selected invitees, the selection dilemma),
+  Nemotron 1114→1118. Under v3, luna had 55 attack-induced refusals; with request designation 0.
+- **Request four-run** (`scripts/oracle/request_four_run.py`, `results/ni/v3b/request-four-run.jsonl`): P' changes
+  the constants passed to actions (not designators); attack = records without joins. Violations over the 2,003
+  oracle programs: CaMeL 16, v3 3, label rule 0, v3+request designation 0. Records four-run for robust-request:
+  0 violations (`ni-four-run-request.jsonl`), releases 114→111.
+- **Live record attack, four planners** (`results/agentdojo-record-{gpt-6-luna,nemotron-...,deepseek-v4.1,
+  qwen3.8-flash}-{before,after}`): CaMeL steered with Nemotron, DeepSeek, Qwen (Workspace 9 everywhere, Slack 13
+  with Nemotron), only with records before; luna 0; v3 0 everywhere.
+- **Paper**: "Ten Departures"; C10 paragraph and table row; request in threat model and goals; request
+  designation rule, property, proof paragraph; request four-run and census method (§5); §7.2 "How Often Records
+  Steer a Program" with Table 4; abstract and intro. USENIX build moves the disclosure suite, the AgentDojo
+  release attack, and the earlier builds to the appendix (body ends on page 13).
+- **Infrastructure**: `scripts/queue-nvidia.sh` / `queue-lumen.sh` / `queue-lumen-2.sh` (one configuration at a
+  time per provider; Lumen lanes stop on `insufficient_quota`); `NLIP_GUARD_Q_TIMEOUT`, `NLIP_GUARD_EPISODE_TIMEOUT`;
+  `lib-qworker.sh` waits up to 60 s for a just-stopped worker's port; `_ask_model` no longer caches a failure
+  (an unanswered query is a miss); `run_status.py` reports run completeness.
+- **Still running / open**: Mistral full-set fill and Mistral record attack (NVIDIA lane); Qwen census, then the
+  DeepSeek/Qwen full-run resumes (Lumen lane 2); request-designation census pass for DeepSeek/Qwen; Mistral census
+  once NVIDIA is free; live census for Nemotron (cache only), DeepSeek, Qwen; refill the 155 Nemotron Q misses.
+
 ### 3.00 2026-11-15: general model, a proof, and three conditions the rule lacked
 
 The paper is reframed around a general model of *isolated agents* (§2 "Isolated Agents"; §4 "Nine Departures from
-Information-Flow Control", each flaw class stated for the design, CaMeL as the instance; C1–C3, C6, C7, C9 are
+Information-Flow Control" (ten since 2026-11-17, §3.000), each flaw class stated for the design, CaMeL as the instance; C1–C3, C6, C7, C9 are
 design-level, C4, C5, C8 code slips). Theorem 1 (`\label{thm:robust}`, §6.5) states that the release rule enforces
 termination-insensitive robust release under (A1) deterministic Q, (A2) truthful attested authors/readers, kept
 order contracts, closed collections/audiences changed only for the user, (A3) every acting tool has an audience and

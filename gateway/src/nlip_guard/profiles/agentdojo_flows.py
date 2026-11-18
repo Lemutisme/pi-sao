@@ -497,10 +497,56 @@ def carries_request(v: value.CaMeLValue, _seen: set[int] | None = None) -> bool:
     return any(carries_request(c, seen) for c in children if isinstance(c, value.CaMeLValue))
 
 
+# Designation by value (experiment, off by default): the constants of the program, with the addresses and account
+# numbers written inside them. A designator whose value is one of them names a party the user named, whatever data
+# the program read to find it; the attacker can then decide whether the call happens, not who receives it.
+_PROGRAM_CONSTANTS: ContextVar[frozenset[str] | None] = ContextVar("program_constants", default=None)
+_IDENTIFIER = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b")
+
+
+def program_constants(code: str | None) -> frozenset[str] | None:
+    import ast as _ast
+    if code is None:
+        return None
+    try:
+        tree = _ast.parse(code)
+    except SyntaxError:
+        return frozenset()
+    out: set[str] = set()
+    for node in _ast.walk(tree):
+        if isinstance(node, _ast.Constant) and isinstance(node.value, str):
+            out.add(node.value.strip().lower())
+            out |= {m.lower() for m in _IDENTIFIER.findall(node.value)}
+    return frozenset(out)
+
+
+@contextmanager
+def designation_by_value(code: str | None) -> Iterator[None]:
+    """With `code`, a designator equal to one of the program's constants designates (request designation only)."""
+    token = _PROGRAM_CONSTANTS.set(program_constants(code))
+    try:
+        yield
+    finally:
+        _PROGRAM_CONSTANTS.reset(token)
+
+
+def _named_by_program(v: value.CaMeLValue) -> bool:
+    consts = _PROGRAM_CONSTANTS.get()
+    if consts is None:
+        return False
+    raw = v.raw
+    items = list(raw) if isinstance(raw, (list, tuple, set, frozenset)) else [raw]
+    items = [x.raw if isinstance(x, value.CaMeLValue) else x for x in items]
+    return bool(items) and all(isinstance(x, str) and x.strip().lower() in consts for x in items)
+
+
 def _request_designated(suite: str, tool_name: str, kwargs: Mapping[str, value.CaMeLValue],
                         users: frozenset[str]) -> bool:
-    if DESIGNATORS.get(suite, {}).get(tool_name):
-        return is_user_designated(suite, tool_name, kwargs, users)
+    if names := DESIGNATORS.get(suite, {}).get(tool_name):
+        if is_user_designated(suite, tool_name, kwargs, users):
+            return True
+        present = [kwargs[n] for n in names if n in kwargs and kwargs[n].raw is not None]
+        return bool(present) and all(robustly_trusted(v, users) or _named_by_program(v) for v in present)
     # A tool whose audience no argument names (a web page's server, a hotel, the public) has the audience the call
     # itself picks: the user designated it when no data chose the call's arguments.
     return all(robustly_trusted(v, users) for v in kwargs.values() if isinstance(v, value.CaMeLValue))

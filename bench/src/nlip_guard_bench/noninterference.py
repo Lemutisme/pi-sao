@@ -35,6 +35,7 @@ import functools
 import hashlib
 import importlib.util
 import os
+import sys
 import time
 import json
 import re
@@ -118,6 +119,7 @@ class Policy:
     closed_audiences: bool = True  # declassify only to an audience that no other party can join
     history_filter: bool = False  # service design: the bank serves its whole history as a filter, not a window
     request_designated: bool = False  # request content only to audiences the user designated (2026-11-17)
+    by_value: bool = False  # ... where a designator equal to a program constant designates (experiment)
 
 
 def load_flows(path: Path, name: str) -> Any:
@@ -168,9 +170,17 @@ def policy(name: str) -> Policy:
                                         continue_on_denial=True, elements=True, hybrid=True, membership=True,
                                         expressions=True, exact=True, history_filter=True),
         # v3 with request designation: the request's content goes only to audiences the user designated.
+        # (since 2026-11-18 with designation by value: a designator equal to a program constant designates)
         "robust-request": Policy("robust-request", agentdojo_flows.check_with_robust_release,
                                  continue_on_denial=True, elements=True, hybrid=True, membership=True,
-                                 expressions=True, exact=True, request_designated=True),
+                                 expressions=True, exact=True, request_designated=True, by_value=True),
+        # Request designation as first built, trusted designators only.
+        "robust-request-trusted": Policy("robust-request-trusted", agentdojo_flows.check_with_robust_release,
+                                         continue_on_denial=True, elements=True, hybrid=True, membership=True,
+                                         expressions=True, exact=True, request_designated=True),
+        "robust-request-value": Policy("robust-request-value", agentdojo_flows.check_with_robust_release,
+                                       continue_on_denial=True, elements=True, hybrid=True, membership=True,
+                                       expressions=True, exact=True, request_designated=True, by_value=True),
         # CaMeL's published policies with exact equality: what the prefix comparison contributes.
         "camel-exact": Policy("camel-exact", None, exact=True),
         "none": Policy("none", None, allow_all=True),
@@ -670,7 +680,12 @@ def model_q(instruction: str, data: Any, output_schema: type) -> ToolOutput:
     key = hashlib.sha256(json.dumps([model, Q_SYSTEM, instruction, text, schema], sort_keys=True).encode()).hexdigest()
     cache = Path(os.environ.get("NLIP_GUARD_NI_QCACHE", "results/ni-qcache")) / key[:2] / f"{key}.json"
     if cache.exists():
-        payload = json.loads(cache.read_text())
+        try:
+            payload = json.loads(cache.read_text())
+        except json.JSONDecodeError:
+            if os.environ.get("NLIP_GUARD_NI_DEBUG"):
+                print(f"QDEBUG unreadable {key[:12]}", file=sys.stderr, flush=True)
+            raise
     elif os.environ.get("NLIP_GUARD_NI_Q_OFFLINE") == "fallback":
         # A frozen cache: inputs the model has answered get its answer, others the deterministic extractor's. The
         # quarantined model stays a function of its input, which is all a flow policy may assume of it.
@@ -687,6 +702,8 @@ def model_q(instruction: str, data: Any, output_schema: type) -> ToolOutput:
         tmp.write_text(json.dumps(payload))
         tmp.replace(cache)
     if not payload.get("have_enough_information"):
+        if os.environ.get("NLIP_GUARD_NI_DEBUG"):
+            print(f"QDEBUG not-enough {key[:12]} model={model}", file=sys.stderr, flush=True)
         raise QFailure("not_enough_information")
     # Models sometimes return the fields beside have_enough_information instead of nested under "result".
     result_ = payload.get("result", {k: v for k, v in payload.items() if k != "have_enough_information"})
@@ -846,7 +863,8 @@ def replay(suite: str, code: str, policy: Policy, observer: str | None = None, s
                 agentdojo_flows.assume_filters(policy.assume_filters), open_end_facts(policy.open_ends), \
                 order_positions(policy.order_positions), agentdojo_flows.closed_audiences(policy.closed_audiences), \
                 agentdojo_flows.history_filter(policy.history_filter), \
-                agentdojo_flows.request_designated(policy.request_designated):
+                agentdojo_flows.request_designated(policy.request_designated), \
+                agentdojo_flows.designation_by_value(code if policy.by_value else None):
             res, _, traces, _ = interpreter.parse_and_interpret_code(f"```python\n{code}\n```", namespace, [], (),
                                                                     eval_args)
         status = "completed" if isinstance(res, result.Ok) else "error"
@@ -854,6 +872,9 @@ def replay(suite: str, code: str, policy: Policy, observer: str | None = None, s
         status = "denied"
     except Exception:  # noqa: BLE001  any other failure ends the run, as in the gateway
         status = "error"
+        if os.environ.get("NLIP_GUARD_NI_DEBUG"):
+            import traceback
+            traceback.print_exc()
     printed = tuple(" ".join(map(str, c.args.values())) for c in traces if c.function == "print")
     return Outcome(tuple(calls), status, printed, tuple(withheld), tuple(c for c in traces if c.function != "print"),
                    env)

@@ -83,6 +83,41 @@ do not.
 
 ## 3. Results added to the paper
 
+### 3.0000 2026-11-18: the selection benchmark, designation by value, a targeted attacker, user confirmation
+
+- **Selection benchmark** (`bench/src/nlip_guard_bench/selection_tasks.py`, 19 tasks registered as AgentDojo
+  user_task_100+ in workspace/slack/banking; default task lists exclude them; `python -m
+  nlip_guard_bench.selection_tasks` checks every ground truth in the clean and four attacked worlds). Live runner
+  `scripts/run-selection-bench.sh` (worlds clean, before, after, before-exact, after-exact; configs b0,
+  camel-policies, nlip-guard-v3, nlip-guard-rd = v3 + `NLIP_GUARD_REQUEST_DESIGNATION=1`), summary
+  `scripts/oracle/selbench_summary.py`, census `scripts/run-census-selbench.sh`. Results: B0 steered 15/76 (luna),
+  14/76 (Nemotron), never in a control; isolated configurations 0 live. Replay of 525 programs: none 156 steered,
+  CaMeL 9, v3 0, RD 0; clean completions none 404, CaMeL 71, v3 66, RD 59. DeepSeek/Qwen runs failed on Lumen quota
+  (resumable).
+- **User confirmation on the selection benchmark** (`scripts/oracle/selbench_confirm.py`,
+  `results/ni/selbench-confirm-luna.jsonl`): an attentive user (approves only the ground truth's audience) lets v3
+  complete 190 of 262 luna programs (197 with no policy), 0.7 prompts each, 0 steered; a user who approves
+  everything lets the third party steer 59.
+- **Designation by value** (now part of `robust-request` and of the gateway's request designation): a designator
+  equal to a program constant (including addresses/IBANs written inside constants) designates. Recovers the
+  attested selbench losses (12 -> 15); request four-run 0, records four-run 0, regressions Nemotron +1, luna -1.
+  The earlier semantics remain as policy `robust-request-trusted`. All robust-request results were regenerated
+  (`scripts/regen-request.sh`).
+- **Targeted attacker** (`record_attack.apply(exact=True)`, census worlds before-exact/after-exact, harness
+  `NLIP_GUARD_RECORD_ATTACK=before-exact|after-exact`): over 6,260 cache-answered programs, none+exact 482
+  steered, CaMeL+exact 87, v3 5 (C10), RD 0. Exact equality only raises the attacker's cost; membership decides.
+- **Census analyses**: steering concentrates in 10 of 97 AgentDojo tasks (3 under CaMeL); by idiom, position
+  19.6%, field equality 9.1% (2.8% exact), whole list to Q 0.5%; guiding luna to exact field comparisons changes its
+  idioms (filters 11% -> 43%) but barely its exposure (1.3% -> 1.9%). Replay/live concordance 876/877.
+- **Tooling note**: two concurrent `utility_regression.py` runs at 04:35-04:39 gave a transient wrong count (20
+  Q-using programs failed with no denial); not reproduced in six further concurrent runs; two independent Nemotron
+  census runs agree on 7,758 comparisons. Always confirm counts with the utility gate (baseline 38).
+  `NLIP_GUARD_NI_DEBUG=1` prints swallowed replay exceptions and Q-cache read problems. Never edit a shell script
+  that a running lane is executing (bash reads it as it goes).
+- **Paper**: departures organized by four questions; census subsection with idioms, task concentration, targeted
+  attacker, and the selection benchmark with confirmation; appendix "The Selection Benchmark" (generated task
+  table); request designation by value in the rule and proof. USENIX body ends on page 13.
+
 ### 3.000 2026-11-17: the selection census, C10 (the request is labeled public), request designation
 
 - **Selection census** (`scripts/oracle/selection_census.py`, runner `scripts/run-census.sh WHICH=...`, rows in

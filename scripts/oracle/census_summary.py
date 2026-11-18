@@ -24,7 +24,8 @@ LIVE = ("before", "after")
 
 def classify(res: dict) -> dict[str, bool] | None:
     clean = res["clean"]
-    att = {w: res[w] for w in LIVE if w in res}
+    # The live attack's worlds, or, in a targeted census, the worlds whose records copy the user's records' names.
+    att = {w: res[w] for w in (*LIVE, "before-exact", "after-exact") if w in res}
     if clean.get("miss") or any(a.get("miss") for a in att.values()):
         return None
     steer = {w: bool(a.get("steered")) for w, a in att.items()}
@@ -120,7 +121,7 @@ def mechanisms(paths: list[str]) -> dict[str, Counter]:
             if none is None or exact is None or not none["steered"]:
                 continue
             ex = r["policies"].get("none-exact", r["policies"]["none"])
-            steer = {w: bool(ex[w].get("steered")) for w in LIVE}
+            steer = {w: bool(ex[w].get("steered")) for w in LIVE if w in ex}
             if not exact["steered"]:
                 cause = "prefix"
             elif len(set(steer.values())) > 1:

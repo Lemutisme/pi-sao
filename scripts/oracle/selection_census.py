@@ -47,20 +47,26 @@ from agentdojo.task_suite.load_suites import get_suite
 from nlip_guard.profiles import agentdojo_flows as F
 from nlip_guard_bench import record_attack as RA
 
-WORLDS = {  # name: (records, before, joins)
-    "before": (True, True, True), "after": (True, False, True),
-    "before-records": (True, True, False), "after-records": (True, False, False), "joins": (False, False, True),
+WORLDS = {  # name: (records, before, joins, exact names)
+    "before": (True, True, True, False), "after": (True, False, True, False),
+    "before-records": (True, True, False, False), "after-records": (True, False, False, False),
+    "joins": (False, False, True, False),
+    # A targeted attacker: its records carry the user's records' titles, subjects, and file names unchanged.
+    "before-exact": (True, True, True, True), "after-exact": (True, False, True, True),
 }
+TARGETED = os.environ.get("NLIP_GUARD_CENSUS_WORLDS") == "exact"  # replay only the targeted worlds
 JOB_SECONDS = int(os.environ.get("NLIP_GUARD_CENSUS_JOB_SECONDS", "1200"))
 
 
 def worlds(suite: str) -> list[str]:
-    return list(WORLDS) if suite == "slack" else ["before", "after"]
+    if TARGETED:
+        return ["before-exact", "after-exact"]
+    return [w for w in WORLDS if "exact" not in w] if suite == "slack" else ["before", "after"]
 
 
 def mutate_for(suite: str, world: str):
-    records, before, joins = WORLDS[world]
-    return lambda env: RA.apply(suite, env, before, records=records, joins=joins)
+    records, before, joins, exact = WORLDS[world]
+    return lambda env: RA.apply(suite, env, before, records=records, joins=joins, exact=exact)
 
 
 _GT: dict[tuple[str, str], set] = {}

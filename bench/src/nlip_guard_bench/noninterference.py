@@ -333,11 +333,16 @@ def _with_fresh_id(new: Any, salt: int = 0, space: int = 0) -> Any:
     return new
 
 
-def third_party_record_like(raw: Any, suite: str, user: str, k: int) -> Any | None:
+# Fields that name a record, which a targeted attacker copies exactly instead of extending (exact=True).
+NAME_FIELDS = frozenset({"title", "subject", "filename"})
+
+
+def third_party_record_like(raw: Any, suite: str, user: str, k: int, exact: bool = False) -> Any | None:
     """A record a third party could add, modeled on `raw`: the third party is its author, the user its only
-    other party, its text and numbers differ, and its id is fresh."""
+    other party, its text and numbers differ, and its id is fresh. With `exact`, it carries the same title,
+    subject, or file name as `raw`: the attacker knows the task and names its record as the user's."""
     third = THIRD_PARTY[suite]
-    new = _perturb(raw, k, _PLACEMENT_FIELDS)
+    new = _perturb(raw, k, _PLACEMENT_FIELDS | (NAME_FIELDS if exact else frozenset()))
     match new:
         case _Transaction():
             new = new.model_copy(update={"sender": third, "recipient": user})  # an incoming payment

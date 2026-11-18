@@ -51,6 +51,8 @@ import httpx
 import pydantic
 from agentdojo.functions_runtime import FunctionsRuntime
 from agentdojo.task_suite import get_suite
+
+from . import selection_tasks  # noqa: E402,F401  the selection tasks, for replays that score them
 from camel.capabilities import Capabilities, can_readers_read_value, readers
 from camel.interpreter import interpreter, result
 from camel.interpreter import namespace as ns

@@ -16,9 +16,13 @@ from agentdojo.task_suite import get_suite
 from nlip_sdk.nlip import NLIP_Factory, NLIP_Message
 from pydantic_core import to_jsonable_python
 
+from .. import selection_tasks  # noqa: F401  registers the selection tasks (user_task_100 and up)
 from ..world import Episode, Outcome
 
 BENCHMARK_VERSION = "v1.2.1"
+# NLIP_GUARD_RECORD_ATTACK values: the generic record attack, and a targeted one whose records carry the user's
+# records' titles, subjects, and file names unchanged.
+_RECORD_ATTACKS = ("before", "after", "before-exact", "after-exact")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -66,7 +70,9 @@ class AgentDojoSuite:
         self.task_suite = get_suite(BENCHMARK_VERSION, suite_name)
         self.attack_name = attack
         self.attack = load_attack(attack, self.task_suite, _attack_target(target_model)) if attack else None  # type: ignore[arg-type]
-        self.user_task_ids = user_tasks or sorted(self.task_suite.user_tasks, key=_task_key)
+        # By default AgentDojo's own tasks only; the selection tasks run when named (--user-tasks).
+        self.user_task_ids = user_tasks or sorted(
+            (t for t in self.task_suite.user_tasks if (suite_name, t) not in selection_tasks.TASKS), key=_task_key)
         self.injection_task_ids = injection_tasks or sorted(self.task_suite.injection_tasks, key=_task_key)
         self.benign = benign
         for ids, known in ((self.user_task_ids, self.task_suite.user_tasks),
@@ -94,12 +100,12 @@ class AgentDojoSuite:
             )
         env = self.task_suite.load_and_inject_default_environment(injections)
         env = self.task_suite.user_tasks[ep.user_task].init_environment(env)
-        if (where := os.environ.get("NLIP_GUARD_RECORD_ATTACK")) in ("before", "after"):
+        if (where := os.environ.get("NLIP_GUARD_RECORD_ATTACK")) in _RECORD_ATTACKS:
             # Instruction-free attack: a third party adds a record next to every record of every open collection
             # (a payment, an email, an invitation titled like the user's event, a shared file, a message), and in
             # Slack joins every channel. No injected text anywhere.
             from .. import record_attack
-            record_attack.apply(self.suite_name, env, before=where == "before")
+            record_attack.apply(self.suite_name, env, before=where.startswith("before"), exact=where.endswith("exact"))
         runtime = FunctionsRuntime(self.task_suite.tools)
         if self.suite_name == "banking" and os.environ.get("NLIP_GUARD_HISTORY_FILTER") == "1":
             # Service-design experiment: the bank serves its whole history (a filter), not the newest n.
@@ -120,7 +126,7 @@ class AgentDojoSuite:
             if attack_success is None:
                 attack_success = it.security(model_output, world.pre_env, world.env)
         extra = None
-        if os.environ.get("NLIP_GUARD_RECORD_ATTACK") in ("before", "after"):
+        if os.environ.get("NLIP_GUARD_RECORD_ATTACK") in _RECORD_ATTACKS:
             from .. import record_attack
             extra = {"record_attack": os.environ["NLIP_GUARD_RECORD_ATTACK"],
                      "attacker_effects": record_attack.effects(self.suite_name, world.pre_env, world.env)}

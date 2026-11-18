@@ -8,6 +8,7 @@ cost of planning without seeing the data.
 """
 import glob
 import json
+import os
 import sys
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
@@ -39,13 +40,17 @@ def intended_user(suite: str, task: str):
     return decide
 
 
+# The rule under test (NLIP_GUARD_CEILING_POLICY; rows record it as "rule" and "rule_policy").
+POLICY = os.environ.get("NLIP_GUARD_CEILING_POLICY", "robust-membership")
+
+
 def job(ep):
     suite, task, code, actual = ep
-    out = {"suite": suite, "task": task, "actual": actual}
-    for name, pol, decide in (("robust-membership", "robust-membership", None), ("none", "none", None),
-                              ("confirm-intended", "robust-membership", intended_user(suite, task)),
-                              ("confirm-any", "robust-membership", lambda tool, raw, **_: True),
-                              ("confirm-intended-all", "robust-membership", intended_user(suite, task))):
+    out = {"suite": suite, "task": task, "actual": actual, "rule_policy": POLICY}
+    for name, pol, decide in (("rule", POLICY, None), ("none", "none", None),
+                              ("confirm-intended", POLICY, intended_user(suite, task)),
+                              ("confirm-any", POLICY, lambda tool, raw, **_: True),
+                              ("confirm-intended-all", POLICY, intended_user(suite, task))):
         asked: list = []
         try:
             with F.user_confirmation(decide, asked, integrity=name == "confirm-intended-all"):

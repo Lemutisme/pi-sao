@@ -15,7 +15,7 @@ PYTHONPATH=gateway/src:bench/src .venv/bin/python paper/figures/make_ni.py \
   --disclosure $V/disclosure.jsonl --dojo $V/dojo.jsonl --refusals $V/dojo-refusals-audit.json \
   --trust $V/trust-model/summary.json --exposure results/ni/task_exposure.json \
   --trust-label $V/trust-label/summary.json --history-filter $V/history-filter.jsonl --detectors $V/detectors \
-  --ceiling $V/ceiling-nemotron-confirm.jsonl --trusted-reads $V/trusted-reads.jsonl \
+  --ceiling $V/ceiling-nemotron-confirm-req.jsonl --trusted-reads $V/trusted-reads.jsonl \
   --denial-dbs 'results/agentdojo-full-v3b/**/gateway-*.db' --record-attack Ra=results/agentdojo-record-gpt-6-luna Rn=results/agentdojo-record-nemotron-3.5-super-vl-120b-a12b \
   Rd=results/agentdojo-record-deepseek-v4.1 Rw=results/agentdojo-record-qwen3.8-flash \
   --census $(ls results/ni/census/census-*.jsonl | grep -v -e census-live -e '\-exact' -e census-selbench) --request-four-run $V/request-four-run.jsonl \

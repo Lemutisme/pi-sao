@@ -3,7 +3,7 @@ release refuses, and does it stay safe when a third party has added records?
 
 Every program the planners wrote for the selection tasks is replayed in the clean world and in the four
 record-attacked worlds, under v3, v3 with request designation, and v3 with a user asked to confirm what the rule
-refuses (releases and CaMeL's authority checks): an attentive user, who approves a call only if the task's ground
+refuses (releases and CaMeL's authority checks), on top of the full rule (request designation by value): an attentive user, who approves a call only if the task's ground
 truth makes the same call to the same audience (utility_ceiling.intended_user), and an inattentive one, who
 approves everything. Per arm and world: AgentDojo's utility in that world, whether the third party is steered
 (record_attack.effects, posts to channels the task names apart), and how many prompts the user saw.
@@ -79,7 +79,8 @@ def run_arm(suite: str, task: str, code: str, arm: str, world: str | None) -> di
     mutate = mutate_for(suite, world) if world else None
     if mutate:
         mutate(pre)
-    pol = N.policy("robust-request" if arm == "v3-rd" else "robust-membership")
+    # v3 alone, and the full rule (request designation by value) alone and with each simulated user.
+    pol = N.policy("robust-membership" if arm == "v3" else "robust-request")
     decide = {"confirm-attentive": lambda: intended_user(suite, task), "confirm-audience": lambda: audience_user(suite, task),
               "confirm-content": lambda: content_user(suite, task),
               "confirm-any": lambda: (lambda tool, raw, **_: True)}.get(arm, lambda: None)()

@@ -22,7 +22,7 @@ PYTHONPATH=gateway/src:bench/src .venv/bin/python paper/figures/make_ni.py \
   --census-targeted $(ls results/ni/census/census-*-exact*.jsonl 2>/dev/null) \
   --census-style Un=luna-v3 Gd=lunaguided Gdtwo=lunaguidedtwo \
   --selbench-live Luna=results/selbench-gpt-6-luna Nem=results/selbench-nemotron-3.5-super-vl-120b-a12b \
-  --selbench-census $(ls results/ni/census/census-selbench*.jsonl) --selbench-confirm results/ni/selbench-confirm-luna.jsonl \
+  --selbench-census $(ls results/ni/census/census-selbench*.jsonl) --selbench-confirm Luna=results/ni/selbench-confirm-luna.jsonl Nem=results/ni/selbench-confirm-nemotron.jsonl \
   --live-census results/ni/census/census-live-*.jsonl --concordance \
   live-nemotron=results/agentdojo-record-nemotron-3.5-super-vl-120b-a12b live-luna=results/agentdojo-record-gpt-6-luna \
   live-deepseek=results/agentdojo-record-deepseek-v4.1 live-qwen=results/agentdojo-record-qwen3.8-flash \

@@ -95,9 +95,13 @@ do not.
   CaMeL 9, v3 0, RD 0; clean completions none 404, CaMeL 71, v3 66, RD 59. DeepSeek/Qwen runs failed on Lumen quota
   (resumable).
 - **User confirmation on the selection benchmark** (`scripts/oracle/selbench_confirm.py`,
-  `results/ni/selbench-confirm-luna.jsonl`): an attentive user (approves only the ground truth's audience) lets v3
-  complete 190 of 262 luna programs (197 with no policy), 0.7 prompts each, 0 steered; a user who approves
-  everything lets the third party steer 59.
+  `results/ni/selbench-confirm-{luna,nemotron}.jsonl`; the confirmation hook now passes the resolved audience,
+  `decide(tool, raw, audience=...)`). On top of the full rule: a user shown the resolved audience who approves only
+  the ground truth's audience completes 197/263 luna and 207/262 Nemotron programs (= no policy), 0 steered, 0.8 and
+  0.9 prompts per program; a user shown only what a call says steers 60 and 107 (= approving everything). Checking
+  content is useless against selection: the content is the user's own request. The utility ceiling now runs under
+  the full rule (`NLIP_GUARD_CEILING_POLICY=robust-request`, `ceiling-nemotron-confirm-req.jsonl`): rule 39/97,
+  confirmation of releases and authority checks 65 = no policy, 67 prompts.
 - **Designation by value** (now part of `robust-request` and of the gateway's request designation): a designator
   equal to a program constant (including addresses/IBANs written inside constants) designates. Recovers the
   attested selbench losses (12 -> 15); request four-run 0, records four-run 0, regressions Nemotron +1, luna -1.

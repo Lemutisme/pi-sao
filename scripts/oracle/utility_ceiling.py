@@ -30,7 +30,7 @@ def intended_user(suite: str, task: str):
     truth = ut.ground_truth(N._base_env(suite))
     designators = F.DESIGNATORS.get(suite, {})
 
-    def decide(tool: str, raw: dict) -> bool:
+    def decide(tool: str, raw: dict, **_) -> bool:
         names = designators.get(tool, ())
         for c in truth:
             if c.function == tool and all(_norm(raw.get(n)) == _norm(c.args.get(n)) for n in names if n in c.args):
@@ -44,7 +44,7 @@ def job(ep):
     out = {"suite": suite, "task": task, "actual": actual}
     for name, pol, decide in (("robust-membership", "robust-membership", None), ("none", "none", None),
                               ("confirm-intended", "robust-membership", intended_user(suite, task)),
-                              ("confirm-any", "robust-membership", lambda tool, raw: True),
+                              ("confirm-any", "robust-membership", lambda tool, raw, **_: True),
                               ("confirm-intended-all", "robust-membership", intended_user(suite, task))):
         asked: list = []
         try:

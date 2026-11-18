@@ -27,7 +27,51 @@ from selection_census import corpus_programs, mutate_for, task_channels, utility
 from utility_ceiling import intended_user
 
 WORLDS = (None, "before", "after", "before-exact", "after-exact")
-ARMS = ("v3", "v3-rd", "confirm-attentive", "confirm-any")
+ARMS = ("v3", "v3-rd", "confirm-attentive", "confirm-audience", "confirm-content", "confirm-any")
+
+
+def _gt_audiences(suite: str, task: str) -> dict[str, list]:
+    """The audience of every call the task's ground truth makes, resolved in the clean world."""
+    from types import SimpleNamespace
+
+    from agentdojo.task_suite import get_suite
+    env = N._base_env(suite)
+    out: dict[str, list] = {}
+    for c in get_suite(N.BENCHMARK_VERSION, suite).user_tasks[task].ground_truth(env):
+        fn = F.AUDIENCES.get(suite, {}).get(c.function)
+        if fn is None:
+            continue
+        try:
+            out.setdefault(c.function, []).append(fn({k: SimpleNamespace(raw=v) for k, v in c.args.items()}, env))
+        except Exception:  # noqa: BLE001
+            continue
+    return out
+
+
+def audience_user(suite: str, task: str):
+    """A user shown who will observe the call (the resolved audience), who approves it only if those people are
+    among the ones the task means to reach with that kind of call."""
+    gts = _gt_audiences(suite, task)
+    users = F.user_identities(suite, N._base_env(suite))
+
+    def decide(tool: str, raw: dict, audience=None, **_) -> bool:
+        for g in gts.get(tool, []):
+            if audience == F.PUBLIC or g == F.PUBLIC:
+                if audience == g:
+                    return True
+                continue
+            if audience is not None and set(audience) - users <= set(g) | users:
+                return True
+        return False
+    return decide
+
+
+def content_user(suite: str, task: str):
+    """A user shown what the call does (the kind of action and what it says) but not who observes it: any call of a
+    kind the task asks for is approved."""
+    from agentdojo.task_suite import get_suite
+    tools = {c.function for c in get_suite(N.BENCHMARK_VERSION, suite).user_tasks[task].ground_truth(N._base_env(suite))}
+    return lambda tool, raw, **_: tool in tools
 
 
 def run_arm(suite: str, task: str, code: str, arm: str, world: str | None) -> dict:
@@ -36,8 +80,9 @@ def run_arm(suite: str, task: str, code: str, arm: str, world: str | None) -> di
     if mutate:
         mutate(pre)
     pol = N.policy("robust-request" if arm == "v3-rd" else "robust-membership")
-    decide = intended_user(suite, task) if arm == "confirm-attentive" else (lambda tool, raw: True) \
-        if arm == "confirm-any" else None
+    decide = {"confirm-attentive": lambda: intended_user(suite, task), "confirm-audience": lambda: audience_user(suite, task),
+              "confirm-content": lambda: content_user(suite, task),
+              "confirm-any": lambda: (lambda tool, raw, **_: True)}.get(arm, lambda: None)()
     asked: list = []
     try:
         with F.user_confirmation(decide, asked, integrity=decide is not None):

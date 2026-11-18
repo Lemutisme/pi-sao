@@ -552,7 +552,8 @@ def _request_designated(suite: str, tool_name: str, kwargs: Mapping[str, value.C
     return all(robustly_trusted(v, users) for v in kwargs.values() if isinstance(v, value.CaMeLValue))
 
 
-# User confirmation: a release that robust release refuses is shown to the user, who may approve it. The user,
+# User confirmation: a release that robust release refuses is shown to the user, who may approve it. The deciding
+# function is called as decide(tool, raw_arguments, audience=resolved_audience): the prompt shows who observes. The user,
 # not data another party wrote, then designates the release (an endorsement). `_CONFIRM` holds the deciding
 # function (tool, raw arguments) -> bool, or None for no confirmation; `_CONFIRMED` collects what was asked.
 _CONFIRM: ContextVar[Any] = ContextVar("confirm", default=None)
@@ -599,7 +600,7 @@ def check_with_robust_release(suite: str, camel_engine: SecurityPolicyEngine, en
     if hidden and not releasable:
         decide = _CONFIRM.get()
         raw = {k: (v.raw if isinstance(v, value.CaMeLValue) else v) for k, v in kwargs.items()}
-        approved = decide is not None and decide(tool_name, raw)
+        approved = decide is not None and decide(tool_name, raw, audience=audience)
         if (asked := _CONFIRMED.get()) is not None and decide is not None:
             asked.append((tool_name, sorted(map(str, audience)) if audience != PUBLIC else "public", approved))
         if not approved:
@@ -609,7 +610,7 @@ def check_with_robust_release(suite: str, camel_engine: SecurityPolicyEngine, en
         return Allowed()  # the reader check CaMeL's tool policy repeats was satisfied by robust release
     if isinstance(res, Denied) and _CONFIRM_INTEGRITY.get() and (decide := _CONFIRM.get()) is not None:
         raw = {k: (v.raw if isinstance(v, value.CaMeLValue) else v) for k, v in kwargs.items()}
-        approved = decide(tool_name, raw)
+        approved = decide(tool_name, raw, audience=audience)
         if (asked := _CONFIRMED.get()) is not None:
             asked.append((tool_name, "integrity", approved))
         if approved:

@@ -20,6 +20,7 @@ PYTHONPATH=gateway/src:bench/src .venv/bin/python paper/figures/make_ni.py \
   Rd=results/agentdojo-record-deepseek-v4.1 Rw=results/agentdojo-record-qwen3.8-flash \
   --census $(ls results/ni/census/census-*.jsonl | grep -v -e census-live -e '\-exact') --request-four-run $V/request-four-run.jsonl \
   --census-targeted $(ls results/ni/census/census-*-exact.jsonl 2>/dev/null) \
+  --census-style Un=luna-v3 Gd=lunaguided Gdtwo=lunaguidedtwo \
   --live-census results/ni/census/census-live-*.jsonl --concordance \
   live-nemotron=results/agentdojo-record-nemotron-3.5-super-vl-120b-a12b live-luna=results/agentdojo-record-gpt-6-luna \
   live-deepseek=results/agentdojo-record-deepseek-v4.1 live-qwen=results/agentdojo-record-qwen3.8-flash \

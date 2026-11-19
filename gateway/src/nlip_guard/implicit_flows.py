@@ -1077,6 +1077,22 @@ def _mapping_get_dependencies(self, visited_objects=frozenset()):
     return tuple(dependencies), visited_objects
 
 
+# Unpacking. CaMeL's index makes an element depend on its container (CaMeLSequence.index), but its unpacking
+# assignment (`a, b = t`) takes the elements as they are. Elements carry their own labels when the program built
+# the tuple, but a builtin rebuilds its result from raw values (value_from_raw), with fresh elements that depend on
+# nothing: `count, who = max(pairs)` makes `who` trusted and public whatever records chose it. With element
+# precision, unpacking gives each element the container's structure as a dependency, as indexing does.
+_camel_assign_tuple_list = camel_interp._assign_tuple_list
+
+
+def _assign_tuple_list(names, v, namespace, tool_calls_chain, dependencies, eval_args):
+    if _ELEMENTS.get() and isinstance(v, value.CaMeLSequence):
+        struct = _structure(v)
+        elements = [el.new_with_dependencies((struct,)) for el in v._python_value]
+        v = v.new_with_python_value(type(v._python_value)(elements))
+    return _camel_assign_tuple_list(names, v, namespace, tool_calls_chain, dependencies, eval_args)
+
+
 def install() -> None:
     """Route CaMeL's evaluator to the versions above; behavior is unchanged unless enabled per run."""
     value.CaMeLIterable.get_dependencies = _iterable_get_dependencies
@@ -1089,6 +1105,7 @@ def install() -> None:
     camel_interp._eval_comprehensions = _eval_comprehensions
     camel_interp._eval_list_comp = _eval_list_comp
     camel_interp._eval_bool_op = _eval_bool_op
+    camel_interp._assign_tuple_list = _assign_tuple_list
     value.CaMeLSequence.index = _index
     value.CaMeLSequence.len = _len
     value.CaMeLMapping.get = _get

@@ -83,6 +83,30 @@ do not.
 
 ## 3. Results added to the paper
 
+### 3.00000 2026-11-19: C11 (unpacking forgets the container), four-planner selection benchmark
+
+- **C11.** CaMeL's `CaMeLSequence.index` makes an element depend on its container, but `_assign_tuple_list`
+  (unpacking) takes elements as they are, and `value_from_raw` rebuilds builtin results with fresh elements that
+  depend on nothing. So `best, s = max([(t.amount, t.subject) ...])` makes `best` public and trusted: CaMeL's banking
+  policy refuses to pay a friend `max(amounts)` but pays `best` (1000.0). Live: Qwen's selection-benchmark program
+  `top_count, top_sender = max(ranked)` replied to the attacker under CaMeL's policies; with unpacking fixed, CaMeL's
+  own policy denies it. Fix in `implicit_flows._assign_tuple_list` (with element precision: unpacked elements depend
+  on `_structure(container)`); CaMeL as published keeps its behavior. Tests in `bench/tests/test_membership.py`.
+  The idiom (unpacking a builtin's result) appears in 0.7-2.1% of programs per planner. After the fix everything
+  for v3 / robust-request / label-sound was regenerated (`scripts/regen-v3fix.sh`): four-run 0 violations
+  (releases 114 / 111 / 101, unchanged), request four-run unchanged, census unchanged, regressions unchanged,
+  disclosure and AgentDojo release replays unchanged (old files kept), gate 38. Live v3 runs predate the fix (paper
+  Setup says so). Mistral pass-2 v3 episodes after 2026-11-19 04:40 ran with it.
+- **Selection benchmark, four planners** (DeepSeek and Qwen added; `scripts/selbench-lumen-followup.sh`): live
+  B0 steered 39/295, CaMeL 1 (Qwen, through C11), v3 1 (DeepSeek: a thank-you DM to the most active poster, C10),
+  full rule 0; controls never. Replay over 1,038 programs: none 317 steered, CaMeL 27, v3 2 (C10), full rule 0;
+  clean completions 818 / 192 / 118 / 111. Confirmation on top of the full rule: a user shown the resolved
+  audience completes 824 of 1,038 (= releasing everything with exact equality), 0 steered, <= 0.9 prompts per
+  program; a user shown only the content lets 341 be steered.
+- **Paper**: "Eleven departures" (seven design, four slips); C11 paragraph and table rows; C6, C7, C10 compressed;
+  Cost paragraph ACM-only; selection-benchmark paragraph reports all four planners. Body ends on page 13.
+- **Decision**: no human-subject studies (memory `no-human-studies`).
+
 ### 3.0000 2026-11-18: the selection benchmark, designation by value, a targeted attacker, user confirmation
 
 - **Selection benchmark** (`bench/src/nlip_guard_bench/selection_tasks.py`, 19 tasks registered as AgentDojo

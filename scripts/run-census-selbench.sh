@@ -24,6 +24,7 @@ case "${WHICH:?WHICH=nemotron|luna|live-*|mistral|deepseek|qwen}" in
   live-qwen) C=("live-qwen=lumen/qwen3.8-flash=results/agentdojo-record-qwen3.8-flash-*/*/**/b4-*.jsonl") ;;
   selbench) C=("selbench-luna=$LUNA=results/selbench-gpt-6-luna/*/*/**/*.jsonl") ;;
   selbench-nemotron) C=("selbench-nemotron=$NEM=results/selbench-nemotron-3.5-super-vl-120b-a12b/*/*/**/*.jsonl") ;;
+  selbench-mistral) C=("selbench-mistral=mistralai/mistral-large-4-1t-a52b=results/selbench-mistral-large-4-1t-a52b/*/*/**/*.jsonl") ;;
   selbench-lumen) C=("selbench-deepseek=lumen/deepseek-v4.1=results/selbench-deepseek-v4.1/*/*/**/*.jsonl"
                      "selbench-qwen=lumen/qwen3.8-flash=results/selbench-qwen3.8-flash/*/*/**/*.jsonl") ;;
   luna-style) C=("lunaguided=$LUNA=results/agentdojo-full-luna-guided/**/b4-*.jsonl"

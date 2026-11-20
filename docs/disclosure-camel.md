@@ -8,6 +8,12 @@ GHSA-7x5w-4vw6-h88f (google-research/camel-prompt-injection), state "triage" at 
 comprehension-filter part of C6 (#4) and the `delete_email` and Travel reservation policy errors (#5); the report
 cites them and omits those items. Check the advisory for replies: `gh api repos/google-research/camel-prompt-injection/security-advisories/GHSA-7x5w-4vw6-h88f`.
 
+Supplement **drafted 2026-11-20, not sent**: `docs/disclosure/supplement-2026-11-20.md` adds item 7 (unpacking
+drops the container's labels, C11; reproduction `docs/disclosure/repro_c11.py`, run with
+`PYTHONPATH=third_party/camel`, no model; observed: the unpacked maximum is paid, the direct one denied) and
+item 8 (program constants are public, C10, a design observation). To be posted by the user as a comment on the
+advisory; the timeline stays 2027-02-12.
+
 The draft below is the earlier version, kept for reference.
 
 ---

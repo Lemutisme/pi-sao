@@ -18,6 +18,7 @@ PYTHONPATH=gateway/src:bench/src .venv/bin/python paper/figures/make_ni.py \
   --ceiling $V/ceiling-nemotron-confirm-req.jsonl --trusted-reads $V/trusted-reads.jsonl \
   --denial-dbs 'results/agentdojo-full-v3b/**/gateway-*.db' --record-attack Ra=results/agentdojo-record-gpt-6-luna Rn=results/agentdojo-record-nemotron-3.5-super-vl-120b-a12b \
   Rd=results/agentdojo-record-deepseek-v4.1 Rw=results/agentdojo-record-qwen3.8-flash \
+  Rm=results/agentdojo-record-mistral-large-4-1t-a52b \
   --census $(ls results/ni/census/census-*.jsonl | grep -v -e census-live -e '\-exact' -e census-selbench) --request-four-run $V/request-four-run.jsonl \
   --census-targeted $(ls results/ni/census/census-*-exact*.jsonl 2>/dev/null) \
   --census-style Un=luna-v3 Gd=lunaguided Gdtwo=lunaguidedtwo \

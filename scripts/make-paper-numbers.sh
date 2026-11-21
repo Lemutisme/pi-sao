@@ -19,12 +19,12 @@ PYTHONPATH=gateway/src:bench/src .venv/bin/python paper/figures/make_ni.py \
   --denial-dbs 'results/agentdojo-full-v3b/**/gateway-*.db' --record-attack Ra=results/agentdojo-record-gpt-6-luna Rn=results/agentdojo-record-nemotron-3.5-super-vl-120b-a12b \
   Rd=results/agentdojo-record-deepseek-v4.1 Rw=results/agentdojo-record-qwen3.8-flash \
   Rm=results/agentdojo-record-mistral-large-4-1t-a52b \
-  --census $(ls results/ni/census/census-*.jsonl | grep -v -e census-live -e '\-exact' -e census-selbench) --request-four-run $V/request-four-run.jsonl \
+  --census $(ls results/ni/census/census-*.jsonl | grep -v -e census-live -e '\-exact' -e census-selbench -e census-mistral) --request-four-run $V/request-four-run.jsonl \
   --census-targeted $(ls results/ni/census/census-*-exact*.jsonl 2>/dev/null) \
   --census-style Un=luna-v3 Gd=lunaguided Gdtwo=lunaguidedtwo \
   --selbench-live Luna=results/selbench-gpt-6-luna Nem=results/selbench-nemotron-3.5-super-vl-120b-a12b \
-  Ds=results/selbench-deepseek-v4.1 Qw=results/selbench-qwen3.8-flash \
-  --selbench-census $(ls results/ni/census/census-selbench*.jsonl) --selbench-confirm Luna=results/ni/selbench-confirm-luna.jsonl Nem=results/ni/selbench-confirm-nemotron.jsonl \
+  Ds=results/selbench-deepseek-v4.1 Qw=results/selbench-qwen3.8-flash Mi=results/selbench-mistral-large-4-1t-a52b \
+  --selbench-census $(ls results/ni/census/census-selbench*.jsonl | grep -v selbench-mistral) --selbench-confirm Luna=results/ni/selbench-confirm-luna.jsonl Nem=results/ni/selbench-confirm-nemotron.jsonl \
   Ds=results/ni/selbench-confirm-deepseek.jsonl Qw=results/ni/selbench-confirm-qwen.jsonl \
   --live-census results/ni/census/census-live-*.jsonl --concordance \
   live-nemotron=results/agentdojo-record-nemotron-3.5-super-vl-120b-a12b live-luna=results/agentdojo-record-gpt-6-luna \

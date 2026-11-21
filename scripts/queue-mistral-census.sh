@@ -8,7 +8,7 @@ set -a; . "${NLIP_GUARD_ENV_FILE:-$HOME/.config/nlip-guard/env}"; set +a
 export PYTHONPATH=gateway/src:bench/src:scripts/oracle NLIP_GUARD_NI_Q=model NLIP_GUARD_NI_QCACHE=results/ni/qcache
 M=mistralai/mistral-large-4-1t-a52b
 echo "== census $(date +%F\ %T)"
-WHICH=mistral POLICIES=none,none-exact,camel,camel-exact JOBS=16 scripts/run-census.sh | tail -n 1
+NLIP_GUARD_CENSUS_SHUFFLE=1 WHICH=mistral POLICIES=none,none-exact,camel,camel-exact JOBS=8 scripts/run-census.sh | tail -n 1
 WHICH=mistral POLICIES=robust-membership,robust-request SUFFIX=-request JOBS=16 scripts/run-census.sh | tail -n 1
 echo "== selbench census $(date +%F\ %T)"
 WHICH=selbench-mistral POLICIES=none,none-exact,camel,camel-exact JOBS=16 scripts/run-census-selbench.sh | tail -n 1

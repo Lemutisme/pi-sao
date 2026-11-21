@@ -196,6 +196,9 @@ def main() -> int:
         progs = corpus_programs(spec)
         progs = progs[: a.limit] if a.limit else progs
         work += [p for p in progs if (p[0], p[2], p[3], hashlib.sha256(p[4].encode()).hexdigest()[:16]) not in done]
+    if os.environ.get("NLIP_GUARD_CENSUS_SHUFFLE") == "1":  # any prefix of the run is then a random sample
+        import random
+        random.Random(0).shuffle(work)
     print(f"{len(work)} programs to replay ({len(done)} done)", file=sys.stderr)
     with open(a.out, "a") as fo, ProcessPoolExecutor(a.jobs) as ex:
         futs = [ex.submit(job, (*p, policies)) for p in work]

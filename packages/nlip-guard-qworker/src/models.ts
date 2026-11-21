@@ -9,7 +9,7 @@ export function modelFromEnv(prefix: "NLIP_GUARD_P" | "NLIP_GUARD_Q", provider: 
 	const p = process.env[`${prefix}_PROVIDER`] ?? provider;
 	const m = process.env[`${prefix}_MODEL`] ?? id;
 	const model =
-		p === "lumen" ? openAICompatible(m, "https://lumen.ncsa.illinois.edu/v1")
+		p === "lumen" ? openAICompatible(m, process.env.NLIP_GUARD_LUMEN_URL ?? "https://lumen.ncsa.illinois.edu/v1")
 		: p === "nvidia-open" ? openAICompatible(m, "https://integrate.api.nvidia.com/v1")
 		: lookup(p, m);
 	if (!model) throw new Error(`unknown model ${p}/${m}`);

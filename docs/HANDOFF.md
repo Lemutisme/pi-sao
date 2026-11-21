@@ -98,7 +98,14 @@ do not.
 - **Queued** (`scripts/queue-nvidia-2.sh`, after the NVIDIA lane): Mistral full-run fill, selection benchmark,
   census, selection-benchmark census and confirmation.
 - **Open decision**: whether to add C10 and C11 to the CaMeL advisory (GHSA-7x5w-4vw6-h88f); the paper says only
-  that they were found after the report.
+  that they were found after the report. Supplement drafted (not sent): `docs/disclosure/supplement-2026-11-20.md`.
+- **Anonymous artifact** (2026-11-21): `scripts/export-artifact.sh [OUT] [PAPER]` exports tracked code without the
+  handoff, disclosure files, and sync script, the paper's number scripts (`code/paper/figures/`), and the result
+  directories, replaces local paths and the academic endpoint (code reads `NLIP_GUARD_LUMEN_URL`, default unchanged),
+  and fails if an identifying string remains (names, handle, email, institution, `/home/duo`). 817 MB. Checked:
+  `make-paper-numbers.sh --no-pdf` inside the export reproduces every macro and table (only the cache-size count moves
+  while a census runs). Not uploaded; hosting (an anonymizing service) is the user's call. `docs/ARTIFACT.md` is its
+  README.
 
 ### 3.00000 2026-11-19: C11 (unpacking forgets the container), four-planner selection benchmark
 

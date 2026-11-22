@@ -26,7 +26,7 @@ from .camel_bridge import GuardEngine, TaskBinding
 from .endpoints import Endpoints
 from .implicit_flows import (DenialRecorder, continue_on_denial, element_precision, exact_equality,
                              expression_control, hybrid_control, membership_labels, release_placement,
-                             sticky_control)
+                             sticky_control, attempt_placement)
 from .profiles import ToolContext, get_profile
 from .profiles.agentdojo_flows import designation_by_value, history_filter, request_designated, whole_call
 from .store import Store, TaskRecord
@@ -170,7 +170,8 @@ def run_program(code: str, *, task: TaskRecord, store: Store, endpoints: Endpoin
                     frozenset(profile.tool_names) - frozenset(profile.policy.read_only_tools)
                     if membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1" else None,
                     lambda v: not is_public(v)), \
-                whole_call(membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1"):
+                whole_call(membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1"), \
+                attempt_placement(membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1"):
             res, new_ns, calls, _deps = interpreter.parse_and_interpret_code(
                 f"```python\n{code}\n```", namespace, [], (), eval_args
             )

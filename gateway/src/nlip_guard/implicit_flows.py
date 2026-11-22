@@ -100,6 +100,40 @@ def _calls_model(stmts: list[ast.stmt]) -> bool:
                for s in stmts for n in ast.walk(s))
 
 
+# Release placement (2026-11-22). Hybrid control rejoins after a branch, so the same release made in one arm, or
+# in a later branch on the same condition, can sit before or after a release that only the attacker's records
+# cause (a reply to its own email), and the order an observer sees reveals the condition. Robust release
+# declassifies only under trusted control, so only a trusted, non-public condition can place a declassified
+# release. With release_placement(), if either arm of a branch on such a condition, or the body of a loop over
+# such an iteration, may make a state-changing call (found statically), every later step keeps the condition in
+# its control context, as under sticky control; a later release the attacker's records cause then needs a
+# declassification, which an iteration over an open collection never gets.
+_PLACEMENT: contextvars.ContextVar[tuple[frozenset[str], Any] | None] = contextvars.ContextVar(
+    "nlip_guard_release_placement", default=None)
+
+
+@contextlib.contextmanager
+def release_placement(acting: frozenset[str] | None, places: Any = None) -> Iterator[None]:
+    """`acting`: the tools that change state; `places(v)`: whether condition v can place a declassified release
+    (trusted and not public). None disables the rule."""
+    token = _PLACEMENT.set(None if acting is None else (acting, places))
+    try:
+        yield
+    finally:
+        _PLACEMENT.reset(token)
+
+
+def _keeps(test: value.CaMeLValue, stmts: list[ast.stmt], eval_args: EvalArgs) -> bool:
+    """Under hybrid control with release placement: the condition stays in the context after the statement."""
+    rule = _PLACEMENT.get()
+    if rule is None or not _hybrid(eval_args):
+        return False
+    acting, places = rule
+    may_act = any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in acting
+                  for st in stmts for n in ast.walk(st))
+    return may_act and (places is None or places(test))
+
+
 @contextlib.contextmanager
 def sticky_control(enabled: bool = True) -> Iterator[None]:
     token = _STICKY.set(enabled)
@@ -147,13 +181,14 @@ def _eval_if(
             dependencies = [*dependencies, test, *([_ARM_MAY_READ] if _calls_model(node.body) else [])]
         elif _hybrid(eval_args):
             _upgrade(namespace, _assigned(node.body), test)
-            dependencies = [*dependencies, *([_ARM_MAY_READ] if _calls_model(node.body) else [])]
+            dependencies = [*dependencies, *([_ARM_MAY_READ] if _calls_model(node.body) else []),
+                            *([test] if _keeps(test, node.body, eval_args) else [])]
         return EvalResult(
             result.Ok(value.CaMeLNone(Capabilities.default(), ())), namespace, tool_calls_chain, dependencies
         )
 
     dependencies = list(dependencies)
-    if not _sticky(eval_args):
+    if not _sticky(eval_args) and not _keeps(test, node.body + node.orelse, eval_args):
         dependencies.remove(test)
     if (_sticky(eval_args) or _hybrid(eval_args)) and _calls_model(node.body + node.orelse):
         dependencies.append(_ARM_MAY_READ)
@@ -261,7 +296,7 @@ def _eval_for(
             return EvalResult(final_val_res, namespace, tool_calls_chain, dependencies)
 
     dependencies = list(dependencies)
-    if not _sticky(eval_args):
+    if not _sticky(eval_args) and not _keeps(iteration, node.body, eval_args):
         dependencies.remove(iteration)
     if (_sticky(eval_args) or _hybrid(eval_args)) and _calls_model(node.body):
         dependencies.append(_ARM_MAY_READ)  # zero iterations read nothing; the label must not reveal that
@@ -841,6 +876,8 @@ def _eval_for_over_view(node, iterable, membership, presence, namespace, tool_ca
     _upgrade(namespace, carried, among)
     # After the loop the loop variable holds the last record of the whole collection.
     _upgrade(namespace, _assigned([ast.Assign(targets=[node.target], value=node.iter)]), membership)
+    if _keeps(among, body, eval_args):  # release placement: which records were iterated stays in the context
+        dependencies = [*dependencies, among]
     return EvalResult(result.Ok(value.CaMeLNone(Capabilities.default(), ())), namespace, tool_calls_chain,
                       list(dependencies))
 

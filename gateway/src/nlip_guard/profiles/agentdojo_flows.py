@@ -572,6 +572,19 @@ def user_confirmation(decide: Any, asked: list | None = None, integrity: bool = 
         _CONFIRM_INTEGRITY.reset(tokens[2])
 
 
+_WHOLE_CALL: ContextVar[bool] = ContextVar("whole_call", default=False)
+
+
+@contextmanager
+def whole_call(enabled: bool = True) -> Iterator[None]:
+    """A declassifying call releases only if every argument is trusted, not only those its audience may not read."""
+    token = _WHOLE_CALL.set(enabled)
+    try:
+        yield
+    finally:
+        _WHOLE_CALL.reset(token)
+
+
 def check_with_robust_release(suite: str, camel_engine: SecurityPolicyEngine, env: Any, tool_name: str,
                               kwargs: Mapping[str, value.CaMeLValue],
                               dependencies: Iterable[value.CaMeLValue]) -> SecurityPolicyResult:
@@ -596,7 +609,12 @@ def check_with_robust_release(suite: str, camel_engine: SecurityPolicyEngine, en
     releasable = (audience != PUBLIC and is_user_designated(suite, tool_name, kwargs, users)
                   and not audience_open(suite, tool_name, kwargs, env)
                   and all(robustly_trusted(d, users) for d in dependencies)
-                  and all(robustly_trusted(v, users) for v in hidden))
+                  and all(robustly_trusted(v, users) for v in hidden)
+                  # The whole call (2026-11-22): what a declassification reveals includes the arguments the
+                  # audience may read, so an attacker who writes one of them, under a condition the release
+                  # declassifies, would shape what it reveals.
+                  and (not _WHOLE_CALL.get() or all(robustly_trusted(v, users) for v in kwargs.values()
+                                                    if isinstance(v, value.CaMeLValue))))
     if hidden and not releasable:
         decide = _CONFIRM.get()
         raw = {k: (v.raw if isinstance(v, value.CaMeLValue) else v) for k, v in kwargs.items()}

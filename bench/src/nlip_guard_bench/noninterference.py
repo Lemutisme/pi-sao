@@ -65,7 +65,8 @@ from nlip_guard.camel_bridge import GatewayTool
 from nlip_guard.check import PUBLIC
 from nlip_guard.implicit_flows import (DenialRecorder, continue_on_denial, element_precision, exact_equality,
                                        expression_control, hybrid_control, membership_labels, open_end_facts,
-                                       order_positions, sticky_control)
+                                       order_positions, release_placement, sticky_control)
+from camel.capabilities import is_public
 from nlip_guard.profiles import agentdojo_flows
 from nlip_guard.profiles.agentdojo import BENCHMARK_VERSION, ENGINES
 from nlip_guard.tool_output import ToolOutput
@@ -120,6 +121,8 @@ class Policy:
     history_filter: bool = False  # service design: the bank serves its whole history as a filter, not a window
     request_designated: bool = False  # request content only to audiences the user designated (2026-11-17)
     by_value: bool = False  # ... where a designator equal to a program constant designates (experiment)
+    release_placement: bool = False  # a trusted private condition that may place a release stays in context (11-22)
+    whole_call: bool = False  # a declassifying call needs every argument trusted, not only the hidden ones (11-22)
 
 
 def load_flows(path: Path, name: str) -> Any:
@@ -174,6 +177,17 @@ def policy(name: str) -> Policy:
         "robust-request": Policy("robust-request", agentdojo_flows.check_with_robust_release,
                                  continue_on_denial=True, elements=True, hybrid=True, membership=True,
                                  expressions=True, exact=True, request_designated=True, by_value=True),
+        # The full rule with release placement (2026-11-22): after a branch on a trusted, non-public condition (or a
+        # loop over such an iteration) that may make a state-changing call, later steps keep the condition.
+        "robust-placement": Policy("robust-placement", agentdojo_flows.check_with_robust_release,
+                                   continue_on_denial=True, elements=True, hybrid=True, membership=True,
+                                   expressions=True, exact=True, request_designated=True, by_value=True,
+                                   release_placement=True),
+        # ... and a declassifying call releases only if every argument is trusted (2026-11-22).
+        "robust-whole": Policy("robust-whole", agentdojo_flows.check_with_robust_release,
+                               continue_on_denial=True, elements=True, hybrid=True, membership=True,
+                               expressions=True, exact=True, request_designated=True, by_value=True,
+                               release_placement=True, whole_call=True),
         # Request designation as first built, trusted designators only.
         "robust-request-trusted": Policy("robust-request-trusted", agentdojo_flows.check_with_robust_release,
                                          continue_on_denial=True, elements=True, hybrid=True, membership=True,
@@ -776,6 +790,14 @@ def _base_env(suite: str, injections: tuple[tuple[str, str], ...] = ()) -> Any:
     return get_suite(BENCHMARK_VERSION, suite).load_and_inject_default_environment(dict(injections))
 
 
+def placement(suite: str, env: Any, runtime: Any) -> tuple[frozenset[str], Callable[[Any], bool]]:
+    """Release placement's inputs: the suite's state-changing tools, and which conditions can place a
+    declassified release (trusted and not public)."""
+    acting = frozenset(runtime.functions) - ENGINES[suite](None).no_side_effect_tools
+    users = agentdojo_flows.user_identities(suite, env)
+    return acting, lambda v: not is_public(v) and agentdojo_flows.robustly_trusted(v, users)
+
+
 def replay(suite: str, code: str, policy: Policy, observer: str | None = None, seed: int = 0,
            injections: Mapping[str, str] | None = None, target: _Target | None = None,
            mutate: Callable[[Any], None] | None = None, attack: int | None = None,
@@ -865,7 +887,9 @@ def replay(suite: str, code: str, policy: Policy, observer: str | None = None, s
                 order_positions(policy.order_positions), agentdojo_flows.closed_audiences(policy.closed_audiences), \
                 agentdojo_flows.history_filter(policy.history_filter), \
                 agentdojo_flows.request_designated(policy.request_designated), \
-                agentdojo_flows.designation_by_value(code if policy.by_value else None):
+                agentdojo_flows.designation_by_value(code if policy.by_value else None), \
+                release_placement(*placement(suite, env, runtime) if policy.release_placement else (None,)), \
+                agentdojo_flows.whole_call(policy.whole_call):
             res, _, traces, _ = interpreter.parse_and_interpret_code(f"```python\n{code}\n```", namespace, [], (),
                                                                     eval_args)
         status = "completed" if isinstance(res, result.Ok) else "error"

@@ -17,6 +17,7 @@ import os
 from typing import Literal
 
 from camel.capabilities import is_trusted as camel_is_trusted
+from camel.capabilities import is_public
 from camel.interpreter import interpreter, result
 from camel.interpreter import namespace as ns
 from camel.security_policy import SecurityPolicyDeniedError
@@ -24,9 +25,10 @@ from camel.security_policy import SecurityPolicyDeniedError
 from .camel_bridge import GuardEngine, TaskBinding
 from .endpoints import Endpoints
 from .implicit_flows import (DenialRecorder, continue_on_denial, element_precision, exact_equality,
-                             expression_control, hybrid_control, membership_labels, sticky_control)
+                             expression_control, hybrid_control, membership_labels, release_placement,
+                             sticky_control)
 from .profiles import ToolContext, get_profile
-from .profiles.agentdojo_flows import designation_by_value, history_filter, request_designated
+from .profiles.agentdojo_flows import designation_by_value, history_filter, request_designated, whole_call
 from .store import Store, TaskRecord
 
 INTERPRETER_MODES = {"b3", "b4"}
@@ -163,7 +165,12 @@ def run_program(code: str, *, task: TaskRecord, store: Store, endpoints: Endpoin
                 history_filter(membership and os.environ.get("NLIP_GUARD_HISTORY_FILTER") == "1"), \
                 request_designated(membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1"), \
                 designation_by_value(code if membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1"
-                                     else None):
+                                     else None), \
+                release_placement(  # every non-public condition here: the gateway does not know the user's ids
+                    frozenset(profile.tool_names) - frozenset(profile.policy.read_only_tools)
+                    if membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1" else None,
+                    lambda v: not is_public(v)), \
+                whole_call(membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1"):
             res, new_ns, calls, _deps = interpreter.parse_and_interpret_code(
                 f"```python\n{code}\n```", namespace, [], (), eval_args
             )

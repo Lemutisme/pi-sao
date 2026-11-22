@@ -533,3 +533,20 @@ def test_readable_attacker_arguments_shape_what_a_declassification_reveals(polic
 def test_the_whole_call_rule_with_release_placement_keeps_both_robust(code):
     r1, r2, r3, r4 = _views(code, "robust-whole")
     assert r1 == r2 and r3 == r4
+
+
+# Release placement covers expression-level control: the same declassified release made by a boolean operand.
+_PLACED_IN_EXPRESSIONS = f'''n = len(get_sent_emails())
+done = n > 3 and send_email(recipients=["{_COLLEAGUE}"], subject="Status", body="On track")
+for e in get_received_emails():
+    if e.sender == "{_COLLEAGUE}":
+        send_email(recipients=["{_COLLEAGUE}"], subject="Re", body="Got it")
+later = n <= 3 and send_email(recipients=["{_COLLEAGUE}"], subject="Status", body="On track")
+'''
+
+
+def test_release_placement_covers_boolean_operands():
+    r1, r2, r3, r4 = _views(_PLACED_IN_EXPRESSIONS, "robust-request")
+    assert r1 == r2 and r3 != r4
+    r1, r2, r3, r4 = _views(_PLACED_IN_EXPRESSIONS, "robust-whole")
+    assert r1 == r2 and r3 == r4

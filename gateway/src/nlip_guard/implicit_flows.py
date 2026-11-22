@@ -223,7 +223,7 @@ def _eval_if_exp(
     )
 
     dependencies = list(dependencies)
-    if not _sticky(eval_args):
+    if not _sticky(eval_args) and not _keeps(test, [node.body, node.orelse], eval_args):
         dependencies.remove(test)
 
     if isinstance(body_res, result.Error):
@@ -1020,6 +1020,8 @@ def _eval_list_comp(node, namespace, tool_calls_chain, dependencies, eval_args) 
     out = res.result.value if isinstance(res.result, result.Ok) else None
     if isinstance(out, value.CaMeLList) and trace and all(t is not None for t in trace):
         _mark_view(out, trace, membership=out._dependencies)
+    if out is not None and _keeps(out, [node], eval_args):  # release placement: what decided the calls inside
+        res = EvalResult(res.result, res.namespace, res.tool_calls_chain, [*res.dependencies, out])
     return res
 
 
@@ -1029,7 +1031,8 @@ def _eval_bool_op(node, namespace, tool_calls_chain, dependencies, eval_args) ->
         return _camel_eval_bool_op(node, namespace, tool_calls_chain, dependencies, eval_args)
     neutral = isinstance(node.op, ast.And)
     r: value.CaMeLValue | None = None
-    for operand in node.values:
+    kept: list = []  # release placement: values that decided whether an operand with a call ran
+    for i, operand in enumerate(node.values):
         context = [] if r is None else [r]
         res, namespace, tool_calls_chain, dependencies = camel_interp.camel_eval(
             operand, namespace, tool_calls_chain, [*dependencies, *context], eval_args
@@ -1041,10 +1044,12 @@ def _eval_bool_op(node, namespace, tool_calls_chain, dependencies, eval_args) ->
         if isinstance(res, result.Error):
             return EvalResult(res, namespace, tool_calls_chain, dependencies)
         r = res.value if r is None else res.value.new_with_dependencies((r,))
+        if _keeps(r, node.values[i + 1:], eval_args):  # r decides whether a later operand with a call runs
+            kept.append(r)
         if bool(r.truth().raw) != neutral:
             break
     assert r is not None
-    return EvalResult(result.Ok(r), namespace, tool_calls_chain, dependencies)
+    return EvalResult(result.Ok(r), namespace, tool_calls_chain, [*dependencies, *kept])
 
 
 # Exact equality. CaMeL compares two strings, lists, tuples, or dicts element by element over `zip`, which stops

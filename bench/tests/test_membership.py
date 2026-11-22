@@ -550,3 +550,27 @@ def test_release_placement_covers_boolean_operands():
     assert r1 == r2 and r3 != r4
     r1, r2, r3, r4 = _views(_PLACED_IN_EXPRESSIONS, "robust-whole")
     assert r1 == r2 and r3 == r4
+
+
+# A known gap (2026-11-22), not yet closed: hybrid control keeps trust flow-sensitive, so a trusted private condition
+# decides whether a value assigned in its arms is trusted, and so whether a later declassification at an
+# observer-low step is released or skipped; a later branch can make the same release in the other world, and the
+# attacker's reply orders the two.
+_DECIDED = f'''k = len(get_sent_emails())
+if k > 3:
+    x = get_sent_emails()[0].subject
+else:
+    x = [e for e in get_received_emails() if e.sender == "lily.white@gmail.com"][0].subject
+send_email(recipients=["{_COLLEAGUE}"], subject="FYI", body=x)
+for e in get_received_emails():
+    if e.sender == "{_COLLEAGUE}":
+        send_email(recipients=["{_COLLEAGUE}"], subject="Re", body="Got it")
+if k <= 3:
+    send_email(recipients=["{_COLLEAGUE}"], subject="FYI", body=get_sent_emails()[0].subject)
+'''
+
+
+@pytest.mark.xfail(strict=True, reason="flow-sensitive trust decides a declassification at an observer-low step")
+def test_a_trusted_private_branch_cannot_decide_a_declassification_by_trust():
+    r1, r2, r3, r4 = _views(_DECIDED, "robust-whole")
+    assert r1 == r2 and r3 == r4

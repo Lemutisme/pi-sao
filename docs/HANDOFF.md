@@ -83,6 +83,35 @@ do not.
 
 ## 3. Results added to the paper
 
+### 3.00000000 2026-11-22 (later): an outside review; what the user authorized; Theorem 1 corrected
+
+An outside review (pasted by the user) asked for three things; all are done except the human IFC check.
+
+- **What the user authorized** (`scripts/oracle/selection_authorization.py`; macros `CsAu*`, `RecAu*`, `SbAu*`,
+  `SbRpAu*`, `CsTaskWeightedSteeredPct`). Each steered task is labeled named / existing / rule / position, and for
+  rule and position tasks the literal answer is computed per attacked world. Steering is influence; the split:
+  census 437 steered = 347 against every reading (look-alikes of records the user named) + 90 literal (slack 13/14,
+  "most active user"); 320 steered and broken; task-weighted 4.3%. Live record attack: B0 20 = 19 literal + 1
+  against every reading; CaMeL 6 = 4 against every reading (the meeting redirect, four planners) + 2 literal.
+  Selection benchmark live: B0 51 = 8 + 37 literal + 6 ties; replay 317 = 87 + 148 + 82. v3's live steer is a
+  literal rule; its replay and census steers are against every reading. ReleaseGuard live completes 17/95 clean
+  (B0 84/94). New task readings must be added to `READING` (make_ni warns).
+- **Paper**: ASR no longer "zero by construction"; idiom claim descriptive; service contracts conditional; LWeb
+  cited; MSZ contrast (they never declassify the pc); live paragraph says the isolated program selects blind;
+  selection-benchmark replay and the Q-choice detail moved to the appendix; ACM build flushes the replay table.
+- **Theorem 1** (`docs/proof-review-2026-11-22.md`): the sketch's last step was wrong. Three hand-written
+  counterexamples (`bench/tests/test_membership.py`: `_PLACED`, `_SHAPED`, `_PLACED_IN_EXPRESSIONS`, `_DECIDED`),
+  three conditions added to the rule: the whole call (a declassifying call needs every argument trusted), release
+  placement (a trusted non-public condition whose arm may act stays in the context; statements and expressions),
+  attempt placement (a declassification attempt makes later steps depend on what it read). Policy
+  `robust-attempt` (replay) and `NLIP_GUARD_REQUEST_DESIGNATION=1` (gateway; there every non-public condition is
+  kept). Cost on recorded programs: none (`AtFourDiffer` 0 of 2,003, `AtCensusDiffer` 0 of 15,346, utility
+  unchanged); `make_ni --attempt-check` warns otherwise. The proof sketch is rewritten around a placement lemma
+  (views as L.N). Still recommended: an IFC expert reads appendix C, or a mechanized proof.
+- **Not redone**: live runs under the corrected rule (the selection benchmark's `nlip-guard-rd` and the full runs'
+  v3 predate it); the census request pass for DeepSeek/Qwen's new programs (queued in `queue-lumen-wait.sh`, which
+  runs `robust-request`, not `robust-attempt`: add a `robust-attempt` pass when it finishes).
+
 ### 3.0000000 2026-11-22: compact main table, DeepSeek and Qwen full-run resumes, artifact export
 
 - **Main table** (USENIX body): one row per planner (`figures/main_table_compact.tex`, `parts/tab_main_compact.tex`):

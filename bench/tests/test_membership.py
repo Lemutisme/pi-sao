@@ -552,7 +552,8 @@ def test_release_placement_covers_boolean_operands():
     assert r1 == r2 and r3 == r4
 
 
-# A known gap (2026-11-22), not yet closed: hybrid control keeps trust flow-sensitive, so a trusted private condition
+# The third gap (2026-11-22), which release placement and the whole call do not close (robust-attempt does, with
+# attempt placement): hybrid control keeps trust flow-sensitive, so a trusted private condition
 # decides whether a value assigned in its arms is trusted, and so whether a later declassification at an
 # observer-low step is released or skipped; a later branch can make the same release in the other world, and the
 # attacker's reply orders the two.
@@ -570,10 +571,9 @@ if k <= 3:
 '''
 
 
-@pytest.mark.xfail(strict=True, reason="flow-sensitive trust decides a declassification at an observer-low step")
-def test_a_trusted_private_branch_cannot_decide_a_declassification_by_trust():
+def test_without_attempt_placement_a_trusted_private_branch_decides_a_declassification_by_trust():
     r1, r2, r3, r4 = _views(_DECIDED, "robust-whole")
-    assert r1 == r2 and r3 == r4
+    assert r1 == r2 and r3 != r4
 
 
 def test_attempt_placement_closes_the_decision_gap():

@@ -31,17 +31,16 @@ the four-run check over 2,003 programs never fired. All three are in `bench/test
 |---|---|---|---|---|
 | CE1 placement | the same status email in `if n > 3:` before a reply loop and in `if n <= 3:` after it | hybrid control rejoins after a branch; the reply to the colleague's own email is observer-low, so the colleague orders the status email against it | **release placement**: after a branch (or loop) on a trusted, non-public condition whose arm may make a state-changing call, every later step keeps the condition; covers `if`, `for`, `and`/`or`, conditional expressions, comprehensions | fixed (`robust-whole`) |
 | CE2 shaping | under `n > 3` send the subjects of the colleague's emails, under `n <= 3` their bodies | the rule requires only the arguments the audience may *not* read to be trusted; the subjects and bodies are readable by the colleague but written by it | **whole call**: a declassifying call needs every argument trusted (the paper's own principle: the attacker must not shape what a declassification reveals) | fixed (`robust-whole`) |
-| CE3 decision | `if k > 3: x = sent[0].subject else: x = <subject of lily's email>`; declassify `x`; reply loop; `if k <= 3:` send `sent[0].subject` | trust is flow-sensitive: the private condition decides whether `x` is trusted, hence whether the declassification is released or skipped; a later branch compensates in the other world | candidates: (a) a declassification *attempt* (released or skipped) keeps what it read in the context of later steps; (b) after a trusted private branch, the trust of each variable either arm assigns is the meet over both arms, computed statically | open (strict xfail) |
+| CE3 decision | `if k > 3: x = sent[0].subject else: x = <subject of lily's email>`; declassify `x`; reply loop; `if k <= 3:` send `sent[0].subject` | trust is flow-sensitive: the private condition decides whether `x` is trusted, hence whether the declassification is released or skipped; a later branch compensates in the other world | **attempt placement**: a declassification attempt (a call whose audience may not read some of its inputs), released or skipped, makes every later step depend on those inputs. (An alternative, not built: after a trusted private branch, give each variable either arm assigns the meet of the arms' trust, computed statically.) | fixed (`robust-attempt`) |
 
-## What a corrected proof looks like (with CE1-CE3 closed)
+## The corrected proof (appendix C, rewritten)
 
 Split each view into `L · N`: releases at observer-low steps, then releases at other steps. Release placement makes
 the split hold (once a release happens under a condition the observer may not read, no later step is observer-low).
 
-* `L3 = L4`: the observer-low steps coincide (Lemma 1); a call there either reveals only observer-low values, or
-  declassifies trusted values equal to those of the attacker-free runs (Lemma 2), which are equal because
-  `L1 = L2`. This needs the rule's *decision* at an observer-low step to be the same in both worlds, which is what
-  CE3 breaks.
+* `L` holds the releases with nothing hidden (`H = ∅`); attempt placement and release placement put every
+  release with `H ≠ ∅` after all of them (Lemma 4). `L3 = L4` and `L1 = L2` by Lemma 1, with the boundary at the
+  same step in both runs of a pair.
 * `N3 = N1` and `N4 = N2`: every call in `N` has trusted arguments (whole call), designators, and control, so Lemma 2,
   stated as a correspondence in both directions between the trusted steps of the attacked and attacker-free runs,
   gives the same calls in the same order.
@@ -49,9 +48,12 @@ the split hold (once a release happens under a condition the observer may not re
 
 ## Cost of the fixes
 
-`scripts/eval-whole.sh`, offline over the cache: the records four-run over the 2,003 programs, the request four-run,
-and utility on identical programs (Nemotron, gpt-6-luna), `robust-request` vs. `robust-whole`. Results in
-`results/eval-whole.log`.
+None on the recorded programs. `scripts/eval-whole.sh` and `scripts/eval-attempt.sh` (offline over the cache):
+over the 2,003 programs of run v2, `robust-attempt` gives the same outcome as `robust-request` for every program
+(111 release to a third party, 0 four-run failures, 0 request four-run failures of 831), and the same completions
+on identical programs (Nemotron 39, gpt-6-luna 33 of 97). `scripts/regen-attempt.sh` replays the census, the
+targeted worlds, and the selection benchmark under `robust-attempt`; `make_ni.py --attempt-check` compares them
+program by program (macros `At*`) and warns if anything differs.
 
 ## Recommendation
 

@@ -98,8 +98,12 @@ do not.
   families").
 - **Lumen resume** (`scripts/queue-lumen-resume.sh`, log `results/queue-lumen-resume.log`): retries the DeepSeek and
   Qwen episodes that ended in "Coin budget exhausted" (about half of each run); it counts only rows written since it
-  started when deciding whether the budget is spent. Then `scripts/queue-lumen-census.sh` (waits for it) extends
-  both censuses to the new programs in the four passes (census, request pass, targeted worlds, their request pass).
+  started when deciding whether the budget is spent. Outcome (05:23): DeepSeek complete in all three configurations
+  (now the fourth family in the main table), Qwen CaMeL and v3 complete, Qwen B0 at 631 of 1,046 when the budget
+  ran out. `scripts/queue-lumen-wait.sh` (log `results/queue-lumen-wait.log`) probes the budget every 30 minutes,
+  then finishes Qwen B0 and extends both censuses to the new programs in the four passes, first dropping each
+  file's rows with a miss so they are retried online (the targeted files had 521 and 323 such rows, so the
+  targeted result will cover more programs). The paper's Qwen text is ready behind `\ifnum\dHaveQwen>0`.
 - **Mistral census** (`scripts/queue-mistral-census.sh`, shuffled after the first 829 programs): rate-limited by
   NVIDIA (429s; about 170 Q answers an hour), 1,500 of 2,393 programs on 2026-11-22.
 - **Paper fixes**: request designation in §2 includes designation by naming; Figure 2 marks C10 (policy check) and

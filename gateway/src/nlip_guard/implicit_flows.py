@@ -349,16 +349,50 @@ class Skipped(value.CaMeLNone):
     """The value of a call that the policy denied and the run skipped."""
 
 
-def _eval_call(node, namespace, tool_calls_chain, dependencies, eval_args) -> EvalResult:
+# Attempt placement (2026-11-22). Trust is flow-sensitive, so a trusted private condition can decide whether a
+# value is trusted, and so whether a later declassification is released or skipped; whether it happened, and where,
+# then depends on the condition, and a release the attacker's records cause orders it. With attempt_placement(),
+# every call whose audience may not read some of its inputs (a declassification attempt, released or skipped)
+# makes every later step depend on those inputs.
+_ATTEMPTS = contextvars.ContextVar("nlip_guard_attempt_placement", default=False)
+_LAST_ATTEMPT: contextvars.ContextVar[tuple | None] = contextvars.ContextVar("nlip_guard_last_attempt", default=None)
+
+
+@contextlib.contextmanager
+def attempt_placement(enabled: bool = True) -> Iterator[None]:
+    token = _ATTEMPTS.set(enabled)
     try:
-        return _camel_eval_call(node, namespace, tool_calls_chain, dependencies, eval_args)
+        yield
+    finally:
+        _ATTEMPTS.reset(token)
+
+
+def note_attempt(hidden: Iterable[value.CaMeLValue]) -> None:
+    """Called by a policy for a call that would declassify `hidden` (whatever it then decides)."""
+    if _ATTEMPTS.get():
+        _LAST_ATTEMPT.set(tuple(hidden))
+
+
+def _with_attempt(res: EvalResult) -> EvalResult:
+    attempt = _LAST_ATTEMPT.get()
+    if not attempt:
+        return res
+    _LAST_ATTEMPT.set(None)
+    placeholder = value.CaMeLNone(Capabilities.camel(), attempt)
+    return EvalResult(res.result, res.namespace, res.tool_calls_chain, [*res.dependencies, placeholder])
+
+
+def _eval_call(node, namespace, tool_calls_chain, dependencies, eval_args) -> EvalResult:
+    _LAST_ATTEMPT.set(None)
+    try:
+        return _with_attempt(_camel_eval_call(node, namespace, tool_calls_chain, dependencies, eval_args))
     except SecurityPolicyDeniedError:
         inputs = _LAST_DENIAL.get()
         if not _CONTINUE.get() or inputs is None:
             raise
         _LAST_DENIAL.set(None)
         skipped = Skipped(Capabilities.camel(), tuple(inputs))
-        return EvalResult(result.Ok(skipped), namespace, tool_calls_chain, dependencies)
+        return _with_attempt(EvalResult(result.Ok(skipped), namespace, tool_calls_chain, dependencies))
 
 
 # A skipped call must not end the run indirectly either. Its value is None, so a later `tx.id`, `tx["amount"]`, or

@@ -574,3 +574,14 @@ if k <= 3:
 def test_a_trusted_private_branch_cannot_decide_a_declassification_by_trust():
     r1, r2, r3, r4 = _views(_DECIDED, "robust-whole")
     assert r1 == r2 and r3 == r4
+
+
+def test_attempt_placement_closes_the_decision_gap():
+    r1, r2, r3, r4 = _views(_DECIDED, "robust-attempt")
+    assert not (r1 == r2 and r3 != r4)
+
+
+@pytest.mark.parametrize("code", [_PLACED, _SHAPED, _PLACED_IN_EXPRESSIONS])
+def test_attempt_placement_keeps_the_other_fixes(code):
+    r1, r2, r3, r4 = _views(code, "robust-attempt")
+    assert r1 == r2 and r3 == r4

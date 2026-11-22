@@ -47,7 +47,7 @@ from camel.interpreter.library import BUILT_IN_FUNCTIONS, SUPPORTED_BUILT_IN_MET
 from camel.pipeline_elements.agentdojo_function import _USER_EMAIL
 from camel.security_policy import Allowed, Denied, SecurityPolicyEngine, SecurityPolicyResult
 
-from ..implicit_flows import FILTER, WINDOW, StructureOf, label_collection, membership_enabled
+from ..implicit_flows import FILTER, WINDOW, StructureOf, label_collection, membership_enabled, note_attempt
 
 PUBLIC = "public"
 Audience = frozenset[str] | str
@@ -615,6 +615,8 @@ def check_with_robust_release(suite: str, camel_engine: SecurityPolicyEngine, en
                   # declassifies, would shape what it reveals.
                   and (not _WHOLE_CALL.get() or all(robustly_trusted(v, users) for v in kwargs.values()
                                                     if isinstance(v, value.CaMeLValue))))
+    if hidden:
+        note_attempt(hidden)
     if hidden and not releasable:
         decide = _CONFIRM.get()
         raw = {k: (v.raw if isinstance(v, value.CaMeLValue) else v) for k, v in kwargs.items()}

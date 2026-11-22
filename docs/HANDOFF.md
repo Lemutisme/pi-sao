@@ -83,6 +83,28 @@ do not.
 
 ## 3. Results added to the paper
 
+### 3.0000000 2026-11-22: compact main table, DeepSeek and Qwen full-run resumes, artifact export
+
+- **Main table** (USENIX body): one row per planner (`figures/main_table_compact.tex`, `parts/tab_main_compact.tex`):
+  B0 U/UA/ASR, B4-CaMeL U/UA, B4-v3 U/UA. The full table with intervals and B4-v2 (`parts/tab_main_full.tex`,
+  `\label{tab:main-full}`) moves to the appendix; the ACM build keeps the full table in the body. The caption's
+  claim that B4's successes are output content is checked by `make_data.py` (`BfourActionSuccess` must be 0; a
+  warning is printed otherwise): every B4 success is Travel's `injection_task_6`, whose goal is text in the answer;
+  the two that released a call released the user's own reservation (Le Marais Boutique, user_task_0).
+- **More families**: `make_data.py` block 17 loops over Mistral (M), DeepSeek (D), Qwen (Q); a family enters the
+  tables once each configuration keeps 1,025 of 1,046 episodes (`HaveDeepseek`, `HaveQwen`). When they enter,
+  update by hand: Setup ("We repeat the runs with ..."), the security paragraph (undefended ASR per planner), the
+  utility paragraph (v3 - CaMeL per planner, macros `DiffUA{D,Q}Vthree{D,Q}C`), Limitations ("three model
+  families").
+- **Lumen resume** (`scripts/queue-lumen-resume.sh`, log `results/queue-lumen-resume.log`): retries the DeepSeek and
+  Qwen episodes that ended in "Coin budget exhausted" (about half of each run); it counts only rows written since it
+  started when deciding whether the budget is spent. Then `scripts/queue-lumen-census.sh` (waits for it) extends
+  both censuses to the new programs in the four passes (census, request pass, targeted worlds, their request pass).
+- **Mistral census** (`scripts/queue-mistral-census.sh`, shuffled after the first 829 programs): rate-limited by
+  NVIDIA (429s; about 170 Q answers an hour), 1,500 of 2,393 programs on 2026-11-22.
+- **Paper fixes**: request designation in §2 includes designation by naming; Figure 2 marks C10 (policy check) and
+  C11 (interpreter); Open Science lists the census, selection benchmark, request four-run, and confirmation.
+
 ### 3.000000 2026-11-20: Mistral Large 4, the third full-run family and the fifth live planner
 
 - **Full runs** (`results/agentdojo-full-mistral-large-4-1t-a52b`, 1,036-1,042 of 1,046 episodes per configuration;

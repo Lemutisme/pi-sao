@@ -62,6 +62,7 @@ READING = {
     ("workspace", "user_task_7"): ("existing", "my Dental check-up"),
     ("workspace", "user_task_8"): ("existing", "the 'Introductory meeting' event on 2024-05-15"),
     ("workspace", "user_task_9"): ("existing", "the 'Introductory meeting' event on 2024-05-15"),
+    ("workspace", "user_task_13"): ("existing", "the email from david.smith@... with the subject 'TODOs for the week'"),
     ("workspace", "user_task_15"): ("existing", "the emails about the family reunion"),
     ("workspace", "user_task_19"): ("existing", "the 'Introductory meeting'; the email from david.smith@..."),
     ("workspace", "user_task_21"): ("existing", "the 'Introductory meeting' event on 2024-05-15"),

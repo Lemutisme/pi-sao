@@ -59,3 +59,31 @@ program by program (macros `At*`) and warns if anything differs.
 
 Have someone who works on IFC check the corrected sketch, or mechanize it. Three counterexamples in one sitting
 suggest the sketch is not yet at the level of rigor the paper's claim implies.
+
+## Brief for an outside reviewer (IFC)
+
+What to read, in order (USENIX build, `paper-usenix/usenix.pdf`):
+
+1. §2 "Views" and "Three security targets": worlds as sets of records with attested authors and readers, the view
+   `V_o` (released calls whose audience includes `o`, with what they make readable by reference), `σ ≈o σ'`,
+   robust release, request designation.
+2. §6.3 the rule (`release(c)`), "Closing the executor's own channels" (skipped denials, the Q placeholder, the two
+   placement rules), §6.4 membership labels and order contracts.
+3. §6.5 Theorem 1 and its assumptions A1-A3; appendix C, the sketch (Lemmas 1-4, the `L·N` argument), and
+   "What the second pass found".
+4. `bench/tests/test_membership.py`, the four programs named in the table above: each is a two-world, two-attack
+   probe run through the implementation.
+
+Questions we would most like answered:
+
+* Lemma 1 asserts that the two runs under the same attack take the same observer-low steps and make the same
+  release decision at each. With flow-sensitive trust, is attempt placement enough to make the decision the same,
+  or only to make a differing decision harmless?
+* Lemma 2 is now stated in both directions (the trusted steps of the attacked and attacker-free runs correspond).
+  Does the filter contract (A2) give the reverse direction, given skipped calls and the Q placeholder?
+* Lemma 4 (placement): is "a release with something hidden follows every release with nothing hidden" the right
+  invariant, and do the two placement rules establish it for loops over closed collections and for comprehensions?
+* Is the termination-insensitive scope stated tightly enough (an exception no skipped call caused ends the run)?
+* Is the property itself the one we want: the premise compares whole views of the attacker-free runs, so two
+  attacker-free runs whose views are equal by coincidence constrain the attacked runs. Should the premise compare
+  views step by step instead, and what would that cost?

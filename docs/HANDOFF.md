@@ -100,6 +100,12 @@ do not.
   recover the about 93 programs recorded as misses: drop the miss rows of `census-mistral.jsonl` (as
   `queue-lumen-wait.sh` does) and rerun `WHICH=mistral` online, then the offline passes for them. Then drop
   `-e census-mistral` from the census glob in `make-paper-numbers.sh` and add `Mi=` to `--selbench-confirm`.
+  Done on 2026-11-23 except the online refill: Mistral is in the census (2,177 complete programs; workspace
+  user_task_13 labeled existing), the selection benchmark replay (259 programs; five planners, 1,293 in all), and
+  the confirmation runs. With five planners every claim holds (census: 9,996 programs, ReleaseGuard 0 steered, v3 6,
+  all C10 and against every reading; selection benchmark: ReleaseGuard 0 steered, confirmation with the audience
+  shown completes as many programs as no policy, 1,027, with 0 steered; the corrected rule changes none of 17,873
+  census replays).
 
 ### 3.00000000 2026-11-22 (later): an outside review; what the user authorized; Theorem 1 corrected
 

@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 OUT=${1:-/tmp/releaseguard-artifact}
 PAPER=${2:-paper}
 rm -rf "$OUT"; mkdir -p "$OUT/code" "$OUT/results"
-git ls-files | grep -v -E '^(docs/(HANDOFF\.md|disclosure)|docs/disclosure-camel\.md|scripts/sync-usenix-repo\.sh|paper)' \
+git ls-files | grep -v -E '^(docs/(HANDOFF\.md|disclosure)|docs/disclosure-camel\.md|scripts/sync-usenix-repo\.sh|scripts/export-artifact\.sh|paper)' \
   | rsync -a --files-from=- . "$OUT/code"
 mkdir -p "$OUT/code/paper/figures" && cp "$PAPER"/figures/make_ni.py "$PAPER"/figures/make_data.py "$OUT/code/paper/figures/"
 cp docs/ARTIFACT.md "$OUT/README.md"

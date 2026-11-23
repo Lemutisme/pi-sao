@@ -83,6 +83,24 @@ do not.
 
 ## 3. Results added to the paper
 
+### 3.000000000 2026-11-23: Qwen in the main table; the final rule live; outcomes by reading; Mistral finish
+
+- **Qwen3.8 Flash** is the fifth full-run family (B0 at 1,033 episodes after the Lumen lane's partial refills; the
+  lane keeps refilling as the budget returns). Every automatic check holds with five families.
+- **Final rule, live** (`results/selbench-gpt-6-luna-final`, config `nlip-guard-rd`, which with
+  `NLIP_GUARD_REQUEST_DESIGNATION=1` now includes the three conditions): 0 of 76 attacked episodes reach the third
+  party; 4 of 19 clean episodes complete. `make_ni --selbench-final`, macros `SbFinal*`.
+- **Outcomes by reading** (`selection_authorization.outcomes`, table `selbench_readings.tex`, appendix
+  `tab:selbench-readings`): live B0, CaMeL, ReleaseGuard, final rule, and ReleaseGuard with an audience-shown or
+  content-shown simulated user; per cell meant / third party / neither.
+- **Abstract** rewritten around one thread (who decides the audience).
+- **Mistral census** (`scripts/queue-mistral-finish.sh`): the online census was stopped at 2,300 of 2,393 (my
+  mistake: I misread its rate as stalled; it had about 3 hours left). The rest runs offline (misses), then the
+  request and corrected-rule passes offline, then the selection benchmark's census and confirmation online. To
+  recover the about 93 programs recorded as misses: drop the miss rows of `census-mistral.jsonl` (as
+  `queue-lumen-wait.sh` does) and rerun `WHICH=mistral` online, then the offline passes for them. Then drop
+  `-e census-mistral` from the census glob in `make-paper-numbers.sh` and add `Mi=` to `--selbench-confirm`.
+
 ### 3.00000000 2026-11-22 (later): an outside review; what the user authorized; Theorem 1 corrected
 
 An outside review (pasted by the user) asked for three things; all are done except the human IFC check.

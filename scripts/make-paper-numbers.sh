@@ -24,6 +24,7 @@ PYTHONPATH=gateway/src:bench/src .venv/bin/python paper/figures/make_ni.py \
   --census-style Un=luna-v3 Gd=lunaguided Gdtwo=lunaguidedtwo \
   --selbench-live Luna=results/selbench-gpt-6-luna Nem=results/selbench-nemotron-3.5-super-vl-120b-a12b \
   Ds=results/selbench-deepseek-v4.1 Qw=results/selbench-qwen3.8-flash Mi=results/selbench-mistral-large-4-1t-a52b \
+  --selbench-final Luna=results/selbench-gpt-6-luna-final \
   --selbench-census $(ls results/ni/census/census-selbench*.jsonl | grep -v selbench-mistral) --selbench-confirm Luna=results/ni/selbench-confirm-luna.jsonl Nem=results/ni/selbench-confirm-nemotron.jsonl \
   Ds=results/ni/selbench-confirm-deepseek.jsonl Qw=results/ni/selbench-confirm-qwen.jsonl \
   --live-census results/ni/census/census-live-*.jsonl --concordance \

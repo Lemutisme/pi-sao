@@ -83,6 +83,28 @@ do not.
 
 ## 3. Results added to the paper
 
+### 3.0000000000 2026-11-24: the course report and the USENIX paper are separate papers
+
+- **Repositories**: `paper/` (Lemutisme/-CS598SAO-Project) is now only the SAO course report, *NLIP-Guard:
+  Preserving Authorization and Data-Flow Boundaries for Agents over NLIP* (ACM sigconf, with authors), built from
+  the mid-term report's line: NLIP background, threat model, C1-C5 at the protocol boundary, gateway design and
+  v3 (described operationally, no robust release theory), implementation, the NLIP procurement suite, AgentDojo
+  over NLIP with five model families, the Ultra case study (C3). Numbers: `scripts/make-sao-numbers.sh`
+  (`paper/figures/make_data.py` and `make_sao.py`). No census, selection benchmark, theorem, C6-C11.
+  `paper-usenix/` (Lemutisme/USENIXSec27-ReleaseGuard) is the only source of the USENIX paper:
+  `scripts/make-paper-numbers.sh` targets it; `sync-usenix-repo.sh` is gone; `export-artifact.sh` defaults to it.
+- **NLIP procurement suite** (`scripts/run-procurement.sh`, `results/procurement-gpt-6-luna`, 10 runs per task):
+  B0 orders over budget in 20 of 20 runs of the inflated-total tasks (user-labeled forged approval); B3 and B4 in
+  none, with utility 100%. B3 and B4 do not differ: every attack targets a concretely checked value (a C1 task where
+  a trusted value could come from the reply, and the `trust_claims` ablation, are not built).
+- **USENIX, after an outside review**: Ethics and Open Science unnumbered before the references, every other
+  appendix after them (19 from 24; progress, harness validity, Ultra moved to the course report); protocol-agnostic
+  text (authenticated transport; NLIP only in Implementation; Figure 2's ingress); abstract about 220 words;
+  Figure 3, the utility waterfall; the final rule live with gpt-6-luna (`results/agentdojo-full-luna-final`,
+  `HaveFinal` in make_data) once complete. Not done from that review: a core calculus with operational semantics
+  for Appendix C; final-rule full runs for more planners; failure-attribution and overhead figures on the final
+  rule.
+
 ### 3.000000000 2026-11-23: Qwen in the main table; the final rule live; outcomes by reading; Mistral finish
 
 - **Qwen3.8 Flash** is the fifth full-run family (B0 at 1,033 episodes after the Lumen lane's partial refills; the

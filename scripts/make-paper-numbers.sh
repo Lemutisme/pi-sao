@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
-# Regenerate every number, table, and figure input of the paper from the raw result files, then compile both
-# builds: sigconf.tex (ACM, course report) and usenix.tex (USENIX Security '27 submission, 13-page body).
+# Regenerate every number, table, and figure input of the USENIX Security '27 paper (paper-usenix/, a clone of
+# Lemutisme/USENIXSec27-ReleaseGuard) from the raw result files, compile it, and check its 13-page body. The SAO
+# course report (paper/) is a separate paper with its own script, scripts/make-sao-numbers.sh.
 #   scripts/make-paper-numbers.sh [--no-pdf]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH=$HOME/.local/bin:$PATH
-.venv/bin/python paper/figures/make_data.py >/dev/null
+D=paper-usenix
+.venv/bin/python $D/figures/make_data.py >/dev/null
 P=results/ni/presence R=results/ni/review V=results/ni/v3b
 # The replay of every program: four-run check (and the policies compared in the paper), the sound label rule, and
 # the earlier policies without the four-run check. The first file wins per row.
-PYTHONPATH=gateway/src:bench/src .venv/bin/python paper/figures/make_ni.py \
+PYTHONPATH=gateway/src:bench/src .venv/bin/python $D/figures/make_ni.py \
   --oracle $V/ni-four-run-v3b.jsonl $V/ni-four-run-request.jsonl $V/ni-four-run-ends.jsonl $R/ni-four-run2.jsonl $R/ni-four-run-label.jsonl \
   $R/ni-other.jsonl --equality $P/exact-equality.json --join $R/join.jsonl \
   --disclosure $V/disclosure.jsonl --dojo $V/dojo.jsonl --refusals $V/dojo-refusals-audit.json \
@@ -36,6 +38,7 @@ PYTHONPATH=gateway/src:bench/src .venv/bin/python paper/figures/make_ni.py \
   --robust-run results/agentdojo-full-v3-robust --first-run results/agentdojo-full-v3-hybrid \
   --final-run results/agentdojo-full-v3b --qcache results/ni/qcache --v2 results/agentdojo-full-v2 \
   --implementation >/dev/null
-[ "${1:-}" = --no-pdf ] || (cd paper && for main in sigconf usenix; do
-  latexmk -pdf -interaction=nonstopmode -quiet $main.tex >/dev/null || { echo "$main.tex failed" >&2; exit 1; }
-done)
+[ "${1:-}" = --no-pdf ] && exit 0
+(cd $D && latexmk -pdf -interaction=nonstopmode -quiet usenix.tex >/dev/null) || { echo "usenix.tex failed" >&2; exit 1; }
+page=$(grep -ao 'newlabel{sec:conclusion}{{[0-9]*}{[0-9]*' "$D/usenix.aux" | sed 's/.*{//')
+echo "the body ends on page $page (limit 13)"

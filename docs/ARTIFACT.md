@@ -16,7 +16,7 @@ Everything except the live runs reproduces offline, without an API key.
 | `code/packages/` | The planner (P) and the quarantined worker (Q), TypeScript. |
 | `code/third_party/camel/` | CaMeL's reference implementation, vendored unmodified (Apache-2.0); every change is a per-run switch in `implicit_flows.py`. |
 | `code/scripts/` | Run scripts for the full runs, the record attack, and the selection benchmark (`run-*.sh`); analysis scripts (`oracle/`). |
-| `code/paper/figures/` | `make_ni.py` and `make_data.py`, which generate the paper's macros and tables. |
+| `code/paper-usenix/figures/` | `make_ni.py` and `make_data.py`, which generate the paper's macros and tables. |
 | `results/` | Raw rows of every run (JSONL), the oracle and census outputs (`results/ni/`), and the quarantined-model cache (`results/ni/qcache/`). |
 
 ## Setup

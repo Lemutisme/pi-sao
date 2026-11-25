@@ -102,8 +102,14 @@ do not.
   text (authenticated transport; NLIP only in Implementation; Figure 2's ingress); abstract about 220 words;
   Figure 3, the utility waterfall; the final rule live with gpt-6-luna (`results/agentdojo-full-luna-final`,
   `HaveFinal` in make_data) once complete. Not done from that review: a core calculus with operational semantics
-  for Appendix C; final-rule full runs for more planners; failure-attribution and overhead figures on the final
-  rule.
+  for Appendix C.
+- **Final rule live** (2026-11-25): Nemotron (`results/agentdojo-full-nemotron-final`, U 40.2 / UA 42.9) and
+  gpt-6-luna (`results/agentdojo-full-luna-final`) are in make_data (`HaveFinalNem`, `HaveFinal`: rows in the full
+  table, sentences in Setup and Utility); `scripts/queue-final-runs.sh` runs Mistral (NVIDIA) and DeepSeek then Qwen
+  (academic endpoint, budget-aware) into `results/agentdojo-full-*-final`; make_data does not load those yet (add
+  them like `nem_final`, then consider a final-rule column in the compact table). The final rule's loss account
+  (`figures/data/loss_final.dat`, `cause_flow`: any flow rule's refusal is one cause) and a cost table
+  (`figures/cost_table.tex`) are in the appendix; the v2 loss figure is labeled v2 (the C2 analysis).
 
 ### 3.000000000 2026-11-23: Qwen in the main table; the final rule live; outcomes by reading; Mistral finish
 

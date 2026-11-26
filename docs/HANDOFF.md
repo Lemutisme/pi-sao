@@ -83,6 +83,21 @@ do not.
 
 ## 3. Results added to the paper
 
+### 3.00000000000 2026-11-26: a core calculus; a fourth counterexample; Lumen paused
+
+- **Lumen paused** at the user's request (memory `no-lumen-for-now`): the Lumen lane of `queue-final-runs.sh` was
+  stopped; DeepSeek's final-rule run had completed (1,046), Qwen's has 358. The NVIDIA lane (Mistral) continues.
+- **Core calculus** (`paper-usenix/contents/parts/calculus.tex`, Appendix A; Figure `fig:calculus` holds the rules
+  and `Rel`): labels `<R, tau, rho>`, lists with structure and presence labels, listings under contracts, rules
+  ASG/IF/FOR/ACT with the kept context `k`, release placement `ceil(l)_s` (keep every non-public condition whose arm
+  may act), attempt placement (`k` absorbs `H`), `Rel` with the whole call and request designation. Appendix B's
+  lemmas cite the rules; still a sketch (argued, not derived rule by rule): an IFC reviewer should check it.
+- **Fourth counterexample** (`_ASYMMETRIC` in `bench/tests/test_membership.py`): placement kept only trusted
+  conditions, but trust can differ between the worlds. Now every non-public condition is kept (the gateway already
+  did, so the live final-rule runs are unaffected). Cost: none (2,003 programs, 22,878 census replays, utility
+  39/33); the old asymmetric comparison files are in `results/ni/stale-attempt-asym/`. The counterexample tests now
+  assert robust release (`_robust`), not equal views.
+
 ### 3.0000000000 2026-11-24: the course report and the USENIX paper are separate papers
 
 - **Repositories**: `paper/` (Lemutisme/-CS598SAO-Project) is now only the SAO course report, *NLIP-Guard:

@@ -103,8 +103,8 @@ def _calls_model(stmts: list[ast.stmt]) -> bool:
 # Release placement (2026-11-22). Hybrid control rejoins after a branch, so the same release made in one arm, or
 # in a later branch on the same condition, can sit before or after a release that only the attacker's records
 # cause (a reply to its own email), and the order an observer sees reveals the condition. Robust release
-# declassifies only under trusted control, so only a trusted, non-public condition can place a declassified
-# release. With release_placement(), if either arm of a branch on such a condition, or the body of a loop over
+# declassifies only under trusted control, but trust is flow-sensitive and can differ between two worlds an observer
+# cannot tell apart, so the rule keeps every non-public condition. With release_placement(), if either arm of a branch on such a condition, or the body of a loop over
 # such an iteration, may make a state-changing call (found statically), every later step keeps the condition in
 # its control context, as under sticky control; a later release the attacker's records cause then needs a
 # declassification, which an iteration over an open collection never gets.
@@ -114,8 +114,8 @@ _PLACEMENT: contextvars.ContextVar[tuple[frozenset[str], Any] | None] = contextv
 
 @contextlib.contextmanager
 def release_placement(acting: frozenset[str] | None, places: Any = None) -> Iterator[None]:
-    """`acting`: the tools that change state; `places(v)`: whether condition v can place a declassified release
-    (trusted and not public). None disables the rule."""
+    """`acting`: the tools that change state; `places(v)`: whether condition v keeps its place (not public). None
+    disables the rule."""
     token = _PLACEMENT.set(None if acting is None else (acting, places))
     try:
         yield

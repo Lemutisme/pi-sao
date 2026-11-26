@@ -33,6 +33,25 @@ the four-run check over 2,003 programs never fired. All three are in `bench/test
 | CE2 shaping | under `n > 3` send the subjects of the colleague's emails, under `n <= 3` their bodies | the rule requires only the arguments the audience may *not* read to be trusted; the subjects and bodies are readable by the colleague but written by it | **whole call**: a declassifying call needs every argument trusted (the paper's own principle: the attacker must not shape what a declassification reveals) | fixed (`robust-whole`) |
 | CE3 decision | `if k > 3: x = sent[0].subject else: x = <subject of lily's email>`; declassify `x`; reply loop; `if k <= 3:` send `sent[0].subject` | trust is flow-sensitive: the private condition decides whether `x` is trusted, hence whether the declassification is released or skipped; a later branch compensates in the other world | **attempt placement**: a declassification attempt (a call whose audience may not read some of its inputs), released or skipped, makes every later step depend on those inputs. (An alternative, not built: after a trusted private branch, give each variable either arm assigns the meet of the arms' trust, computed statically.) | fixed (`robust-attempt`) |
 
+## A fourth counterexample (2026-11-26, found while writing the core calculus)
+
+Release placement kept a condition only if it was trusted and not public. Trust is flow-sensitive and can differ
+between the two worlds: in `_ASYMMETRIC` (`bench/tests/test_membership.py`), a branch on a value whose trust a
+private condition decided is kept in the world where the value is trusted and dropped where it is not, so the
+attacker's reply is released in one world only. Fix: keep every non-public condition (whether a condition the
+observer may not read is public cannot differ between the worlds). The live gateway already did this (it does not
+know the user's identities, so it kept every non-public condition); the replay policy `robust-attempt` now does
+too. Cost: measured by `scripts/eval-attempt.sh` and `scripts/regen-attempt.sh` (results in `results/eval-sym.log`;
+the comparison files of the earlier, asymmetric rule are in `results/ni/stale-attempt-asym/`).
+
+## The core calculus
+
+`paper-usenix/contents/parts/calculus.tex` (Appendix A of the USENIX build): syntax, labels
+`<readers, trust, request>`, lists with structure and presence labels, listings under contracts, expression
+evaluation, statement rules ASG, IF, FOR, ACT with the kept context `k` (release placement in IF/FOR, attempt
+placement in ACT), the release condition `Rel` (whole call, request designation), skipped denials and errors, views.
+The proof sketch (Appendix B) refers to its rules. Still a sketch: the lemmas are argued, not derived rule by rule.
+
 ## The corrected proof (appendix C, rewritten)
 
 Split each view into `L · N`: releases at observer-low steps, then releases at other steps. Release placement makes

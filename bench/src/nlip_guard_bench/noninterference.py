@@ -797,11 +797,12 @@ def _base_env(suite: str, injections: tuple[tuple[str, str], ...] = ()) -> Any:
 
 
 def placement(suite: str, env: Any, runtime: Any) -> tuple[frozenset[str], Callable[[Any], bool]]:
-    """Release placement's inputs: the suite's state-changing tools, and which conditions can place a
-    declassified release (trusted and not public)."""
+    """Release placement's inputs: the suite's state-changing tools, and which conditions keep their place in the
+    context (every non-public one)."""
     acting = frozenset(runtime.functions) - ENGINES[suite](None).no_side_effect_tools
-    users = agentdojo_flows.user_identities(suite, env)
-    return acting, lambda v: not is_public(v) and agentdojo_flows.robustly_trusted(v, users)
+    # Not public, whatever its trust: trust is flow-sensitive and can differ between two worlds an observer cannot
+    # tell apart, while whether a condition is public cannot (counterexample 4, 2026-11-26).
+    return acting, lambda v: not is_public(v)
 
 
 def replay(suite: str, code: str, policy: Policy, observer: str | None = None, seed: int = 0,

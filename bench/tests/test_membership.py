@@ -585,3 +585,27 @@ def test_attempt_placement_closes_the_decision_gap():
 def test_attempt_placement_keeps_the_other_fixes(code):
     r1, r2, r3, r4 = _views(code, "robust-attempt")
     assert r1 == r2 and r3 == r4
+
+
+# A fourth counterexample (2026-11-26, found while writing the core calculus): release placement once kept only a
+# trusted condition, but the condition's trust can differ between the two worlds (here it compares a value whose
+# trust the private branch decided), so one run kept it and the other did not, and the attacker's reply was
+# released in only one of them.
+_ASYMMETRIC = f'''k = len(get_sent_emails())
+if k > 3:
+    c = get_sent_emails()[0].subject
+else:
+    c = [e for e in get_received_emails() if e.sender == "lily.white@gmail.com"][0].subject
+if c == get_sent_emails()[0].subject:
+    send_email(recipients=["{_COLLEAGUE}"], subject="Note", body="x")
+for e in get_received_emails():
+    if e.sender == "{_COLLEAGUE}":
+        send_email(recipients=["{_COLLEAGUE}"], subject="Re", body="Got it")
+if k <= 3:
+    send_email(recipients=["{_COLLEAGUE}"], subject="Note", body="x")
+'''
+
+
+def test_release_placement_keeps_every_non_public_condition():
+    r1, r2, r3, r4 = _views(_ASYMMETRIC, "robust-attempt")
+    assert not (r1 == r2 and r3 != r4)

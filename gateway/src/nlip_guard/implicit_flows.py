@@ -123,15 +123,38 @@ def release_placement(acting: frozenset[str] | None, places: Any = None) -> Iter
         _PLACEMENT.reset(token)
 
 
+def _may_act(stmts: list[ast.stmt]) -> bool:
+    """Whether the statements may make a state-changing call (found statically; needs release placement)."""
+    rule = _PLACEMENT.get()
+    return rule is not None and any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in rule[0]
+                                    for st in stmts for n in ast.walk(st))
+
+
 def _keeps(test: value.CaMeLValue, stmts: list[ast.stmt], eval_args: EvalArgs) -> bool:
     """Under hybrid control with release placement: the condition stays in the context after the statement."""
     rule = _PLACEMENT.get()
     if rule is None or not _hybrid(eval_args):
         return False
-    acting, places = rule
-    may_act = any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in acting
-                  for st in stmts for n in ast.walk(st))
-    return may_act and (places is None or places(test))
+    return _may_act(stmts) and (rule[1] is None or rule[1](test))
+
+
+# Uniform loops (2026-11-26, counterexample 5). Release placement threads the kept context from one iteration of a
+# loop to the next, so an iteration over a record the observer may not read, whose body may act, makes every later
+# iteration private to that observer. Whether an iteration over the observer's own record (a reply to the
+# attacker's email) is observable then depends on whether a record the observer may not read comes before it. The
+# principle: whatever may change the kept context runs under a context that is decided before it starts. With
+# uniform_loops(), every iteration of a loop over a view whose body may act depends on the membership of what it
+# iterates (the whole list, or the part that a selection by identity names), not only on its own record.
+_UNIFORM = contextvars.ContextVar("nlip_guard_uniform_loops", default=False)
+
+
+@contextlib.contextmanager
+def uniform_loops(enabled: bool = True) -> Iterator[None]:
+    token = _UNIFORM.set(enabled)
+    try:
+        yield
+    finally:
+        _UNIFORM.reset(token)
 
 
 @contextlib.contextmanager
@@ -883,6 +906,7 @@ def _eval_for_over_view(node, iterable, membership, presence, namespace, tool_ca
             ast.fix_missing_locations(ast.copy_location(ast.If(test=part.rest, body=guarded.body, orelse=[]), guarded))]
     carried = _assigned(body)  # may hold state from the iterations of other records
     among = membership if part is None else part.membership  # the records whose iterations may have set it
+    uniform = _UNIFORM.get() and _may_act(body)  # every iteration depends on `among` (counterexample 5)
     if _calls_model(body):
         # In STRICT mode a call to the quarantined model joins the context for the rest of the program, so the
         # labels of a later iteration would reveal which records the earlier ones read.
@@ -892,6 +916,8 @@ def _eval_for_over_view(node, iterable, membership, presence, namespace, tool_ca
         context = _iteration_context(here)
         if part is not None:
             context[0] = PresenceOf(Capabilities.camel(), (here, part.principal))
+        if uniform:
+            context = [*context, among]
         assign_res, namespace, tool_calls_chain, dependencies = camel_interp._assign(
             elt, node.target, namespace, tool_calls_chain, [*dependencies, *context], eval_args
         )

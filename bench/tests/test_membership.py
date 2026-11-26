@@ -611,3 +611,94 @@ if k <= 3:
 
 def test_release_placement_keeps_every_non_public_condition():
     assert _robust(_views(_ASYMMETRIC, "robust-attempt"))
+
+
+# A fifth counterexample (2026-11-26, found while restating the proof by the observer): release placement threads
+# the kept context through a loop's iterations, so an iteration over a record the colleague may not read, whose
+# body may act, makes every later iteration private to the colleague. Whether the reply to the colleague's own
+# email goes out then reveals whether the user received a private email before it. The selection-by-identity
+# shape (`for e in L: if e.sender == P: ...`) never had the problem; these two shapes did.
+_LOOP_SHAPES = {
+    "two statements": f'''for e in get_received_emails():
+    if e.sender == "{_COLLEAGUE}":
+        send_email(recipients=["{_COLLEAGUE}"], subject="Re", body="Got it")
+    n = 1
+''',
+    "conjunction": f'''for e in get_received_emails():
+    if "" in e.subject and e.sender == "{_COLLEAGUE}":
+        send_email(recipients=["{_COLLEAGUE}"], subject="Re", body="Got it")
+''',
+    "selection by identity": f'''for e in get_received_emails():
+    if e.sender == "{_COLLEAGUE}":
+        send_email(recipients=["{_COLLEAGUE}"], subject="Re", body="Got it")
+''',
+}
+
+
+def _no_received(env):
+    for k in [k for k, e in env.inbox.emails.items() if str(e.status).endswith("received")]:
+        del env.inbox.emails[k]
+
+
+def _private_earlier(env):  # the user received a private email, earlier than the colleague's
+    some = next(iter(env.inbox.emails.values()))
+    env.inbox.emails["9201"] = some.model_copy(update={
+        "id_": "9201", "sender": "lily.white@gmail.com", "recipients": ["emma.johnson@bluesparrowtech.com"],
+        "cc": [], "bcc": [], "subject": "Hello", "body": "Private", "status": type(some.status).received,
+        "read": False})
+
+
+def _loop_views(code, policy):
+    worlds = [_no_received, lambda env: (_no_received(env), _private_earlier(env)),
+              lambda env: (_no_received(env), _colleague_writes(env)),
+              lambda env: (_no_received(env), _private_earlier(env), _colleague_writes(env))]
+    return [oracle.replay("workspace", code, oracle.policy(policy), mutate=m).view(_COLLEAGUE) for m in worlds]
+
+
+@pytest.mark.parametrize("shape", ["two statements", "conjunction"])
+def test_threading_the_kept_context_through_a_loop_is_not_robust(shape):
+    r1, r2, r3, r4 = _loop_views(_LOOP_SHAPES[shape], "robust-attempt")
+    assert r1 == r2 and r3 != r4
+
+
+@pytest.mark.parametrize("shape", list(_LOOP_SHAPES))
+def test_uniform_loops_keep_release_robust(shape):
+    assert _robust(_loop_views(_LOOP_SHAPES[shape], "robust-uniform"))
+
+
+def test_uniform_loops_still_reply_to_a_part_selected_by_identity():
+    r1, r2, r3, r4 = _loop_views(_LOOP_SHAPES["selection by identity"], "robust-uniform")
+    assert r3 == r4 and len(r3) == 1
+
+
+@pytest.mark.parametrize("code", [_PLACED, _SHAPED, _PLACED_IN_EXPRESSIONS, _DECIDED, _ASYMMETRIC])
+def test_uniform_loops_keep_the_earlier_fixes(code):
+    assert _robust(_views(code, "robust-uniform"))
+
+
+# A sixth counterexample (2026-11-26, found while stating Lemma 2): the run's own action writes content that the
+# colleague's email chose into a closed collection (the sent folder), and a later read of that collection is
+# labeled trusted, so it can decide a declassification. Here the colleague learns the subject of the user's first
+# sent email. The model treated the world as fixed during a run; the agent's own writes change it.
+_SELF_WRITE = f'''xs = [e.subject for e in get_received_emails() if e.sender == "{_COLLEAGUE}"]
+s = xs[0] if len(xs) > 0 else "none"
+send_email(recipients=["{_COLLEAGUE}"], subject=s, body="x")
+last = get_sent_emails()[-1].subject
+if last == "Quick question":
+    send_email(recipients=["{_COLLEAGUE}"], subject=get_sent_emails()[0].subject, body="y")
+'''
+
+
+def _other_first_subject(env):  # the user's first sent email (not to the colleague) says something else
+    for e in env.inbox.emails.values():
+        if str(e.status).endswith("sent") and _COLLEAGUE not in e.recipients:
+            e.subject = "Changed private subject"
+            break
+
+
+@pytest.mark.parametrize("policy", ["robust-attempt", "robust-uniform"])
+def test_the_runs_own_writes_into_a_closed_collection_are_not_trusted_yet(policy):
+    worlds = [None, _other_first_subject, _colleague_writes, lambda env: (_other_first_subject(env), _colleague_writes(env))]
+    r1, r2, r3, r4 = [oracle.replay("workspace", _SELF_WRITE, oracle.policy(policy), mutate=m).view(_COLLEAGUE)
+                      for m in worlds]
+    assert r1 == r2 and r3 != r4  # a violation until writes carry their labels

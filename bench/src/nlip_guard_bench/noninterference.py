@@ -65,7 +65,8 @@ from nlip_guard.camel_bridge import GatewayTool
 from nlip_guard.check import PUBLIC
 from nlip_guard.implicit_flows import (DenialRecorder, continue_on_denial, element_precision, exact_equality,
                                        expression_control, hybrid_control, membership_labels, open_end_facts,
-                                       order_positions, release_placement, sticky_control, attempt_placement)
+                                       order_positions, release_placement, sticky_control, attempt_placement,
+                                       uniform_loops)
 from camel.capabilities import is_public
 from nlip_guard.profiles import agentdojo_flows
 from nlip_guard.profiles.agentdojo import BENCHMARK_VERSION, ENGINES
@@ -124,6 +125,7 @@ class Policy:
     release_placement: bool = False  # a trusted private condition that may place a release stays in context (11-22)
     whole_call: bool = False  # a declassifying call needs every argument trusted, not only the hidden ones (11-22)
     attempts: bool = False  # a declassification attempt makes later steps depend on what it read (11-22)
+    uniform: bool = False  # an acting loop's iterations depend on the membership of what it iterates (11-26)
 
 
 def load_flows(path: Path, name: str) -> Any:
@@ -194,6 +196,12 @@ def policy(name: str) -> Policy:
                                  continue_on_denial=True, elements=True, hybrid=True, membership=True,
                                  expressions=True, exact=True, request_designated=True, by_value=True,
                                  release_placement=True, whole_call=True, attempts=True),
+        # ... and every iteration of a loop whose body may act depends on the membership it iterates (counterexample
+        # 5, 2026-11-26): the final rule.
+        "robust-uniform": Policy("robust-uniform", agentdojo_flows.check_with_robust_release,
+                                 continue_on_denial=True, elements=True, hybrid=True, membership=True,
+                                 expressions=True, exact=True, request_designated=True, by_value=True,
+                                 release_placement=True, whole_call=True, attempts=True, uniform=True),
         # Request designation as first built, trusted designators only.
         "robust-request-trusted": Policy("robust-request-trusted", agentdojo_flows.check_with_robust_release,
                                          continue_on_denial=True, elements=True, hybrid=True, membership=True,
@@ -896,7 +904,8 @@ def replay(suite: str, code: str, policy: Policy, observer: str | None = None, s
                 agentdojo_flows.request_designated(policy.request_designated), \
                 agentdojo_flows.designation_by_value(code if policy.by_value else None), \
                 release_placement(*placement(suite, env, runtime) if policy.release_placement else (None,)), \
-                agentdojo_flows.whole_call(policy.whole_call), attempt_placement(policy.attempts):
+                agentdojo_flows.whole_call(policy.whole_call), attempt_placement(policy.attempts), \
+                uniform_loops(policy.uniform):
             res, _, traces, _ = interpreter.parse_and_interpret_code(f"```python\n{code}\n```", namespace, [], (),
                                                                     eval_args)
         status = "completed" if isinstance(res, result.Ok) else "error"

@@ -26,9 +26,10 @@ from .camel_bridge import GuardEngine, TaskBinding
 from .endpoints import Endpoints
 from .implicit_flows import (DenialRecorder, continue_on_denial, element_precision, exact_equality,
                              expression_control, hybrid_control, membership_labels, release_placement,
-                             sticky_control, attempt_placement, uniform_loops)
+                             sticky_control, attempt_placement, uniform_loops, labeled_writes)
 from .profiles import ToolContext, get_profile
-from .profiles.agentdojo_flows import designation_by_value, history_filter, request_designated, whole_call
+from .profiles.agentdojo_flows import (designation_by_value, history_filter, request_designated, robustly_trusted,
+                                       whole_call)
 from .store import Store, TaskRecord
 
 INTERPRETER_MODES = {"b3", "b4"}
@@ -169,10 +170,14 @@ def run_program(code: str, *, task: TaskRecord, store: Store, endpoints: Endpoin
                 release_placement(  # every non-public condition here: the gateway does not know the user's ids
                     frozenset(profile.tool_names) - frozenset(profile.policy.read_only_tools)
                     if membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1" else None,
-                    lambda v: not is_public(v)), \
+                    # every non-public or untrusted condition (P2); trust without the user's identities is
+                    # conservative, so more conditions are kept
+                    lambda v: not is_public(v) or not robustly_trusted(v)), \
                 whole_call(membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1"), \
                 attempt_placement(membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1"), \
-                uniform_loops(membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1"):
+                uniform_loops(membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1"), \
+                labeled_writes(frozenset(profile.tool_names)
+                               if membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1" else None):
             res, new_ns, calls, _deps = interpreter.parse_and_interpret_code(
                 f"```python\n{code}\n```", namespace, [], (), eval_args
             )

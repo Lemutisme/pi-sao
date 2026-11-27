@@ -350,8 +350,50 @@ def continue_on_denial(enabled: bool = True, skip_errors: bool = True) -> Iterat
         _SKIP_ERRORS.reset(errors)
 
 
+# Labeled writes (2026-11-26, counterexample 6). A released action changes the world the rest of the run reads: an
+# email joins the sent folder, an event the calendar. The service then attests the user as the record's author, but
+# the agent wrote it, possibly from untrusted or private data, so reading it back as the user's own statement would
+# let the attacker's content become trusted (and a private value readable). With labeled_writes(), every released
+# state-changing call is remembered with what it depended on (its arguments and its control context), and the
+# value of every later tool call depends on all of them: a sound over-approximation of labeling each written record
+# and the collections it joined.
+class WrittenBy(value.CaMeLNone):
+    """Stands for the run's own writes: what a released state-changing call depended on."""
+
+
+_WRITES: contextvars.ContextVar[tuple[frozenset[str], list] | None] = contextvars.ContextVar(
+    "nlip_guard_labeled_writes", default=None)
+
+
+@contextlib.contextmanager
+def labeled_writes(tools: Iterable[str] | None) -> Iterator[None]:
+    """`tools`: the suite's tools, whose results then depend on the run's earlier writes. None disables the rule.
+    Which calls write is release placement's set of state-changing tools."""
+    token = _WRITES.set(None if tools is None else (frozenset(tools) - {"query_ai_assistant"}, []))
+    try:
+        yield
+    finally:
+        _WRITES.reset(token)
+
+
+def _note_write(tool_name: str, depended_on: tuple) -> None:
+    writes, rule = _WRITES.get(), _PLACEMENT.get()
+    if writes is not None and rule is not None and tool_name in rule[0]:
+        writes[1].append(WrittenBy(Capabilities.camel(), depended_on))
+
+
+def _with_writes(node: ast.Call, res: EvalResult) -> EvalResult:
+    writes = _WRITES.get()
+    if (writes is None or not writes[1] or not isinstance(node.func, ast.Name) or node.func.id not in writes[0]
+            or not isinstance(res.result, result.Ok)):
+        return res
+    return EvalResult(result.Ok(res.result.value.new_with_dependencies(tuple(writes[1]))), res.namespace,
+                      res.tool_calls_chain, res.dependencies)
+
+
 class DenialRecorder:
-    """Wraps a CaMeL SecurityPolicyEngine and remembers what each denied call depended on."""
+    """Wraps a CaMeL SecurityPolicyEngine and remembers what each denied call depended on (and, with labeled
+    writes, what each released state-changing call depended on)."""
 
     def __init__(self, inner):
         self.inner = inner
@@ -359,9 +401,12 @@ class DenialRecorder:
         self.no_side_effect_tools = getattr(inner, "no_side_effect_tools", set())
 
     def check_policy(self, tool_name, kwargs, dependencies):
+        dependencies = tuple(dependencies)
         res = self.inner.check_policy(tool_name, kwargs, dependencies)
         if isinstance(res, Denied):
             _LAST_DENIAL.set((*kwargs.values(), *dependencies))
+        else:
+            _note_write(tool_name, (*kwargs.values(), *dependencies))
         return res
 
 
@@ -408,7 +453,8 @@ def _with_attempt(res: EvalResult) -> EvalResult:
 def _eval_call(node, namespace, tool_calls_chain, dependencies, eval_args) -> EvalResult:
     _LAST_ATTEMPT.set(None)
     try:
-        return _with_attempt(_camel_eval_call(node, namespace, tool_calls_chain, dependencies, eval_args))
+        return _with_writes(node, _with_attempt(_camel_eval_call(node, namespace, tool_calls_chain, dependencies,
+                                                                  eval_args)))
     except SecurityPolicyDeniedError:
         inputs = _LAST_DENIAL.get()
         if not _CONTINUE.get() or inputs is None:

@@ -702,3 +702,21 @@ def test_the_runs_own_writes_into_a_closed_collection_are_not_trusted_yet(policy
     r1, r2, r3, r4 = [oracle.replay("workspace", _SELF_WRITE, oracle.policy(policy), mutate=m).view(_COLLEAGUE)
                       for m in worlds]
     assert r1 == r2 and r3 != r4  # a violation until writes carry their labels
+
+
+def test_labeled_writes_close_the_self_write():
+    worlds = [None, _other_first_subject, _colleague_writes, lambda env: (_other_first_subject(env), _colleague_writes(env))]
+    assert _robust([oracle.replay("workspace", _SELF_WRITE, oracle.policy("robust-full"), mutate=m).view(_COLLEAGUE)
+                    for m in worlds])
+
+
+@pytest.mark.parametrize("code", [_PLACED, _SHAPED, _PLACED_IN_EXPRESSIONS, _DECIDED, _ASYMMETRIC,
+                                  *_LOOP_SHAPES.values()])
+def test_the_full_rule_keeps_every_earlier_fix(code):
+    views = (_loop_views(code, "robust-full") if code in _LOOP_SHAPES.values() else _views(code, "robust-full"))
+    assert _robust(views)
+
+
+def test_the_full_rule_still_replies_to_a_part_selected_by_identity():
+    r1, r2, r3, r4 = _loop_views(_LOOP_SHAPES["selection by identity"], "robust-full")
+    assert r3 == r4 and len(r3) == 1

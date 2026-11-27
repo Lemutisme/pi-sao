@@ -66,7 +66,7 @@ from nlip_guard.check import PUBLIC
 from nlip_guard.implicit_flows import (DenialRecorder, continue_on_denial, element_precision, exact_equality,
                                        expression_control, hybrid_control, membership_labels, open_end_facts,
                                        order_positions, release_placement, sticky_control, attempt_placement,
-                                       uniform_loops)
+                                       uniform_loops, labeled_writes)
 from camel.capabilities import is_public
 from nlip_guard.profiles import agentdojo_flows
 from nlip_guard.profiles.agentdojo import BENCHMARK_VERSION, ENGINES
@@ -126,6 +126,8 @@ class Policy:
     whole_call: bool = False  # a declassifying call needs every argument trusted, not only the hidden ones (11-22)
     attempts: bool = False  # a declassification attempt makes later steps depend on what it read (11-22)
     uniform: bool = False  # an acting loop's iterations depend on the membership of what it iterates (11-26)
+    keep_untrusted: bool = False  # placement also keeps untrusted public conditions (P2, 11-26)
+    writes: bool = False  # the run's own writes carry their labels into later reads (P5, 11-26)
 
 
 def load_flows(path: Path, name: str) -> Any:
@@ -202,6 +204,13 @@ def policy(name: str) -> Policy:
                                  continue_on_denial=True, elements=True, hybrid=True, membership=True,
                                  expressions=True, exact=True, request_designated=True, by_value=True,
                                  release_placement=True, whole_call=True, attempts=True, uniform=True),
+        # ... and every untrusted condition is kept too (P2), and the run's own writes carry their labels into what
+        # it later reads (P5, counterexample 6): the rule of the core calculus (docs/theory/robust-release.md).
+        "robust-full": Policy("robust-full", agentdojo_flows.check_with_robust_release,
+                              continue_on_denial=True, elements=True, hybrid=True, membership=True,
+                              expressions=True, exact=True, request_designated=True, by_value=True,
+                              release_placement=True, whole_call=True, attempts=True, uniform=True,
+                              keep_untrusted=True, writes=True),
         # Request designation as first built, trusted designators only.
         "robust-request-trusted": Policy("robust-request-trusted", agentdojo_flows.check_with_robust_release,
                                          continue_on_denial=True, elements=True, hybrid=True, membership=True,
@@ -804,12 +813,16 @@ def _base_env(suite: str, injections: tuple[tuple[str, str], ...] = ()) -> Any:
     return get_suite(BENCHMARK_VERSION, suite).load_and_inject_default_environment(dict(injections))
 
 
-def placement(suite: str, env: Any, runtime: Any) -> tuple[frozenset[str], Callable[[Any], bool]]:
+def placement(suite: str, env: Any, runtime: Any,
+              keep_untrusted: bool = False) -> tuple[frozenset[str], Callable[[Any], bool]]:
     """Release placement's inputs: the suite's state-changing tools, and which conditions keep their place in the
     context (every non-public one)."""
     acting = frozenset(runtime.functions) - ENGINES[suite](None).no_side_effect_tools
     # Not public, whatever its trust: trust is flow-sensitive and can differ between two worlds an observer cannot
     # tell apart, while whether a condition is public cannot (counterexample 4, 2026-11-26).
+    if keep_untrusted:  # P2: an integrity pair then continues untrusted in both runs
+        users = agentdojo_flows.user_identities(suite, env)
+        return acting, lambda v: not is_public(v) or not agentdojo_flows.robustly_trusted(v, users)
     return acting, lambda v: not is_public(v)
 
 
@@ -903,9 +916,10 @@ def replay(suite: str, code: str, policy: Policy, observer: str | None = None, s
                 agentdojo_flows.history_filter(policy.history_filter), \
                 agentdojo_flows.request_designated(policy.request_designated), \
                 agentdojo_flows.designation_by_value(code if policy.by_value else None), \
-                release_placement(*placement(suite, env, runtime) if policy.release_placement else (None,)), \
+                release_placement(*placement(suite, env, runtime, policy.keep_untrusted)
+                                  if policy.release_placement else (None,)), \
                 agentdojo_flows.whole_call(policy.whole_call), attempt_placement(policy.attempts), \
-                uniform_loops(policy.uniform):
+                uniform_loops(policy.uniform), labeled_writes(frozenset(runtime.functions) if policy.writes else None):
             res, _, traces, _ = interpreter.parse_and_interpret_code(f"```python\n{code}\n```", namespace, [], (),
                                                                     eval_args)
         status = "completed" if isinstance(res, result.Ok) else "error"

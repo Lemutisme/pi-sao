@@ -44,6 +44,11 @@ know the user's identities, so it kept every non-public condition); the replay p
 too. Cost: measured by `scripts/eval-attempt.sh` and `scripts/regen-attempt.sh` (results in `results/eval-sym.log`;
 the comparison files of the earlier, asymmetric rule are in `results/ni/stale-attempt-asym/`).
 
+## Superseded (2026-11-27)
+
+The current theory, counterexamples 5-9, the full rule, the reference interpreter, and the mechanization
+assessment are in `docs/theory/robust-release.md`; this file records the second and third passes.
+
 ## The core calculus
 
 `paper-usenix/contents/parts/calculus.tex` (Appendix A of the USENIX build): syntax, labels

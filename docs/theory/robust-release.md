@@ -219,3 +219,39 @@ and all its contents; selection by identity is sound only on a tool's own list.
 2. A reference interpreter of the calculus and a bounded exhaustive checker (worlds that vary the position of the
    attacker's records among private ones, writes and read-backs, public untrusted values).
 3. Prove Lemmas 1–5 for the rewritten calculus; assess a mechanization.
+
+## 9. Mechanization: assessment
+
+**Feasible for a reduced core, in roughly six weeks for one person fluent in Lean 4 or Coq; not for the full
+calculus in that time.**
+
+*Keep.* Labels as a lattice (readers: a finite set or ⊤; trust: a boolean). Records with author, readers, arrival,
+one content field; open and closed collections under the filter contract. Lists with a structure label and per-item
+presence labels. Statements: assignment, if, for over a list, an action to fixed recipients that writes a record
+into a closed collection (P5), and attempt placement. Big-step semantics with a completion predicate. The property
+over four runs, termination-insensitive.
+
+*Drop first, add later.* Comprehensions and `and`/`or` (desugar to if/for); the quarantined model (A1 makes it a
+function symbol); windows (presence = structure, a special case); request designation (a separate safety property,
+easy once Lemma 2 exists); selection by identity (dropping it only refuses more, so the theorem for the reduced
+core is not weaker in kind); group audiences and P6 (add as an extension).
+
+*Proof plan.* Two relations over configurations: o-low equivalence (confidentiality) and trusted equivalence
+(integrity). Confinement lemmas: a derivation under an o-high (resp. untrusted) context changes o-low (resp. trusted)
+state only by the upgrades the rules prescribe. Lemma 1 by induction on the derivation of one run, with the other
+run's derivation inverted at each step. Lemma 2 needs an alignment of iterations: under a filter, the attacked run
+iterates over a superset of records in the same relative order, so the simulation must skip the attacker's
+iterations, which run in untrusted contexts (by the position label) and only upgrade.
+
+*Hardest lemma.* Lemma 2 for `for` over an open collection with an acting body: heterogeneous iteration counts,
+plus the kept context and the run's own writes threaded through the skipped iterations. Second hardest: the final
+case analysis on the boundary (where k becomes o-high), which mixes the two relations.
+
+*Cheaper alternatives.* (1) Keep the reference interpreter as the executable specification and turn the bounded
+check into property-based testing with shrinking (as QuickChick does for IFC machines, Hritcu et al.), extending the
+world universe and program size. (2) Mechanize only Lemma 1 (standard for hybrid monitors) and present Lemma 2 and
+the boundary argument on paper, checked by (1). (3) Ask an IFC reviewer to check Appendices A and B against the
+interpreter.
+
+Recommendation: (1) now (it already found counterexample 9's class and the drafting error 8), (3) before
+submission, and a mechanization of the reduced core as a follow-up, not a submission blocker.

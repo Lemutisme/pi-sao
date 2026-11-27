@@ -12,6 +12,8 @@ echo "== records four-run $(date +%T)"
 NLIP_GUARD_NI_Q_OFFLINE=fallback NLIP_GUARD_NI_FOUR_RUN=1 NLIP_GUARD_NI_V1_FLOWS=scripts/oracle/agentdojo_flows_v1.py \
   .venv/bin/python -m nlip_guard_bench ni $(find results/agentdojo-full-v2 -name 'b4-*.jsonl') --policies robust-full \
   --out $V/ni-four-run-full.jsonl --jobs $J 2>&1 | grep -E "^\| robust-full \| all"
+NLIP_GUARD_NI_Q_OFFLINE=fallback NLIP_GUARD_NI_FOUR_RUN=1 NLIP_GUARD_NI_V1_FLOWS=scripts/oracle/agentdojo_flows_v1.py \
+  .venv/bin/python scripts/oracle/rerun_timeouts.py $V/ni-four-run-full.jsonl 2>&1 | tail -n 1
 echo "== request four-run $(date +%T)"
 NLIP_GUARD_NI_Q_OFFLINE=fallback .venv/bin/python scripts/oracle/request_four_run.py $V/request-four-run-full.jsonl \
   $(find results/agentdojo-full-v2 -name 'b4-*.jsonl') --policies robust-full --jobs $J \

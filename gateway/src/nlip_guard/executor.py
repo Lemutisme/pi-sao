@@ -177,7 +177,8 @@ def run_program(code: str, *, task: TaskRecord, store: Store, endpoints: Endpoin
                 attempt_placement(membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1"), \
                 uniform_loops(membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1"), \
                 labeled_writes(frozenset(profile.tool_names)
-                               if membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1" else None), \
+                               if membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1" else None,
+                               robustly_trusted), \
                 audience_attempts(membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1"):
             res, new_ns, calls, _deps = interpreter.parse_and_interpret_code(
                 f"```python\n{code}\n```", namespace, [], (), eval_args

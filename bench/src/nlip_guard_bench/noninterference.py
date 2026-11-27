@@ -829,11 +829,13 @@ def placement(suite: str, env: Any, runtime: Any,
 
 
 @contextlib.contextmanager
-def _later_rules(policy: Policy, runtime: Any) -> Iterator[None]:
+def _later_rules(policy: Policy, runtime: Any, suite: str, env: Any) -> Iterator[None]:
     """The rules of 2026-11-26/27, in one manager (a `with` statement takes at most 20 nested blocks)."""
     with contextlib.ExitStack() as stack:
         stack.enter_context(uniform_loops(policy.uniform))
-        stack.enter_context(labeled_writes(frozenset(runtime.functions) if policy.writes else None))
+        users = agentdojo_flows.user_identities(suite, env)
+        stack.enter_context(labeled_writes(frozenset(runtime.functions) if policy.writes else None,
+                                           lambda v: agentdojo_flows.robustly_trusted(v, users)))
         stack.enter_context(agentdojo_flows.audience_attempts(policy.audience))
         yield
 
@@ -931,7 +933,7 @@ def replay(suite: str, code: str, policy: Policy, observer: str | None = None, s
                 release_placement(*placement(suite, env, runtime, policy.keep_untrusted)
                                   if policy.release_placement else (None,)), \
                 agentdojo_flows.whole_call(policy.whole_call), attempt_placement(policy.attempts), \
-                _later_rules(policy, runtime):
+                _later_rules(policy, runtime, suite, env):
             res, _, traces, _ = interpreter.parse_and_interpret_code(f"```python\n{code}\n```", namespace, [], (),
                                                                     eval_args)
         status = "completed" if isinstance(res, result.Ok) else "error"

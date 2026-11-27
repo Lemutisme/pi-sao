@@ -361,15 +361,17 @@ class WrittenBy(value.CaMeLNone):
     """Stands for the run's own writes: what a released state-changing call depended on."""
 
 
-_WRITES: contextvars.ContextVar[tuple[frozenset[str], list] | None] = contextvars.ContextVar(
+_WRITES: contextvars.ContextVar[tuple[frozenset[str], list, Any] | None] = contextvars.ContextVar(
     "nlip_guard_labeled_writes", default=None)
 
 
 @contextlib.contextmanager
-def labeled_writes(tools: Iterable[str] | None) -> Iterator[None]:
+def labeled_writes(tools: Iterable[str] | None, trusted: Any = None) -> Iterator[None]:
     """`tools`: the suite's tools, whose results then depend on the run's earlier writes. None disables the rule.
-    Which calls write is release placement's set of state-changing tools."""
-    token = _WRITES.set(None if tools is None else (frozenset(tools) - {"query_ai_assistant"}, []))
+    Which calls write is release placement's set of state-changing tools. `trusted(v)`, if given, lets a write be
+    summarized when it is made (its readers and whether it is trusted), so that later checks need not walk what it
+    depended on; the label is the same."""
+    token = _WRITES.set(None if tools is None else (frozenset(tools) - {"query_ai_assistant"}, [], trusted))
     try:
         yield
     finally:
@@ -378,8 +380,18 @@ def labeled_writes(tools: Iterable[str] | None) -> Iterator[None]:
 
 def _note_write(tool_name: str, depended_on: tuple) -> None:
     writes, rule = _WRITES.get(), _PLACEMENT.get()
-    if writes is not None and rule is not None and tool_name in rule[0]:
+    if writes is None or rule is None or tool_name not in rule[0]:
+        return
+    trusted = writes[2]
+    if trusted is None:
         writes[1].append(WrittenBy(Capabilities.camel(), depended_on))
+        return
+    deps = [v for v in depended_on if isinstance(v, value.CaMeLValue)]
+    who: Any = readers.Public()
+    for v in deps:
+        who &= get_all_readers(v)[0]
+    author = frozenset({sources.SourceEnum.User}) if all(trusted(v) for v in deps) else frozenset()
+    writes[1].append(WrittenBy(Capabilities(frozenset({sources.Tool("written_by_this_run", author)}), who), ()))
 
 
 def _with_writes(node: ast.Call, res: EvalResult) -> EvalResult:

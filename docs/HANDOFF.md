@@ -83,6 +83,34 @@ do not.
 
 ## 3. Results added to the paper
 
+### 3.000000000000 2026-11-26/27: theory first; counterexamples 5-9; the full rule; a reference interpreter
+
+- **API experiments paused** by the user ("先暂停api实验，先把理论搞清楚"; memory `no-lumen-for-now`). Mistral's
+  final-rule run stopped at 986 rows without error, Qwen's at 358. Offline replays and astra are fine. astra's
+  theory run was stopped by OpenAI's cyber filter; the user chose that Claude do the analysis alone.
+- **Theory restated** in `docs/theory/robust-release.md`: the property (premise now on the attacked worlds, since
+  joining a group lets o read more), confidentiality and integrity pairs, the view split by the observer (the draft
+  split by H, wrong for multi-member audiences), principles P1-P6, corrected lemmas, assumptions A1-A4 (A4: only the
+  run's own actions change the world during a run), the cross-run caveat, and a counterexample table.
+- **Counterexamples 5-9** (`bench/tests/test_membership.py`, 6 confirmed on the oracle, 7 in the calculus only):
+  5 the kept context threaded through a loop's iterations (fix: uniform loops); 6 the run's own write read back as
+  trusted (labeled writes); 7 a public untrusted condition whose arm attempts a declassification (keep untrusted
+  conditions too); 8 none (a drafting error of the calculus: selection by identity only over a tool's own list); 9
+  an attempt to an audience the world decides (a file's readers) (audience attempts). Each fix of one pass made the
+  next counterexample (attempt placement made trust a channel; keeping every non-public condition made a loop's
+  earlier iterations one).
+- **The full rule**: oracle policy `robust-full`, and the gateway under `NLIP_GUARD_REQUEST_DESIGNATION=1`
+  (switches `uniform_loops`, `labeled_writes` in `implicit_flows`, `audience_attempts` in `agentdojo_flows`, and
+  `places` keeping non-public or untrusted conditions). The live final-rule runs predate it; whether their outcomes
+  stand depends on `scripts/eval-full.sh` (four-run, utility regressions, census against robust-attempt).
+- **Reference interpreter** `scripts/theory/calculus.py`: the calculus as Python with a switch per principle and a
+  bounded exhaustive check (32 worlds, 15 attacks, 2 observers per program). Calibration: each counterexample
+  violates exactly the rules that lack its principle; random programs violate every earlier rule. Summaries in
+  `results/theory/check-*.summary.json` feed `make_ni.py --calculus-check`.
+- **Paper**: Appendix A rewritten (mutable world, writes, groups, rules with u_s and ceil(X)_D, bounded check),
+  Appendix B rewritten (pairs, split by o, the case analysis on the boundary), body updated (premise, rule, A4, the
+  history sentence) and still 13 pages. Numbers wait for the two background jobs.
+
 ### 3.00000000000 2026-11-26: a core calculus; a fourth counterexample; Lumen paused
 
 - **Lumen paused** at the user's request (memory `no-lumen-for-now`): the Lumen lane of `queue-final-runs.sh` was

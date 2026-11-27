@@ -208,7 +208,17 @@ every attack of at most two of 5 records (emails at the first, a middle, and the
 and joining the group), and two observers (the attacker; a third party with one readable email), and compares the
 views of every pair of attacked worlds that the observer cannot tell apart and whose attack-free views agree.
 Calibration: each counterexample violates exactly the rules that lack its principle (table printed by the script);
-random programs violate every earlier rule. Results of the runs are in `results/theory/*.summary.json`. Lessons from
+random programs violate every earlier rule. Results (2026-11-27, `results/theory/check-all.summary.json`, `check-full.summary.json`): on 100,000 random programs
+every earlier rule violates robust release (105 to 4,430 programs per rule; the implementation's robust-uniform 148,
+the full rule without P6 124), and on those and 500,000 more the full rule violates it on none; each of the eight
+seeds violates an earlier rule and not the full rule.
+
+**Cost of the full rule** (`scripts/eval-full.sh`, offline over the Q cache, against robust-attempt): none of the
+2,003 replayed programs of run v2 changes outcome (111 release, 0 violations), the request four-run has 0
+violations, utility on identical programs is unchanged (Nemotron 39, gpt-6-luna 33, nothing lost or gained), and none
+of 22,878 census, targeted, and selection-benchmark replays changes. So the live final-rule runs, made before the
+rule changed, stand for it as far as replay with cached Q answers can tell. One program needed 440 s alone and hit
+the 900 s job limit under load; `scripts/oracle/rerun_timeouts.py` replays such rows alone. Lessons from
 building it: the label of a list or record used as a whole (an argument, an operand) is the join of its structure
 and all its contents; selection by identity is sound only on a tool's own list.
 

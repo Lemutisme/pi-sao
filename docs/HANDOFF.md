@@ -109,7 +109,14 @@ do not.
   `results/theory/check-*.summary.json` feed `make_ni.py --calculus-check`.
 - **Paper**: Appendix A rewritten (mutable world, writes, groups, rules with u_s and ceil(X)_D, bounded check),
   Appendix B rewritten (pairs, split by o, the case analysis on the boundary), body updated (premise, rule, A4, the
-  history sentence) and still 13 pages. Numbers wait for the two background jobs.
+  history sentence) and still 13 pages.
+- **Results**: the full rule violates robust release on none of 600,000 random calculus programs (every earlier rule
+  does, 105 to 4,430 of 100,000); against robust-attempt it changes none of 2,003 replayed programs or 22,878 census
+  replays and no utility (39/33). The paper's numbers are regenerated (`scripts/make-paper-numbers.sh`, no warning).
+- **Open**: an IFC expert's review of Appendices A-B against `scripts/theory/calculus.py`; property-based testing
+  with shrinking and larger universes; persistent provenance across runs; the termination channel (option: skip
+  every error raised under a non-public context); a mechanization of the reduced core (assessment in the theory
+  note, section 9). API runs stay paused until the user resumes them.
 
 ### 3.00000000000 2026-11-26: a core calculus; a fourth counterexample; Lumen paused
 

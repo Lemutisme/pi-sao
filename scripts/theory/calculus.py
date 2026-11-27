@@ -83,7 +83,7 @@ class Rec:
         return Label(self.readers, self.author == U)
 
 
-OPEN = {"inbox": True, "sent": False, "web": True}
+OPEN = {"inbox": True, "sent": False, "web": True, "member": True, "chan": True}
 
 
 def inbox(author, subj, arrival):
@@ -98,9 +98,26 @@ def web(author, subj, arrival):
     return Rec("web", author, None, arrival, subj)
 
 
+def member(who):  # `who` is in the group g; its readers are the group's members (A2), computed per world
+    return Rec("member", who, None, 0, "g")
+
+
+def members(world) -> frozenset:
+    return frozenset({U} | {r.author for r in world if r.coll == "member"})
+
+
+def readers_in(r: Rec, world) -> frozenset | None:
+    return members(world) if r.coll == "member" else r.readers
+
+
+def readable(world, o) -> frozenset:
+    """What o may read in a world: the premise of robust release compares the attacked worlds by it."""
+    return frozenset(show(r) for r in world if (R := readers_in(r, world)) is None or o in R)
+
+
 FIXED = (sent(O, "z", 2),)  # the third party's own record: the same in every world
-PRIVATE = (inbox(P, "x", 1), inbox(P, "y", 3), sent(P, "x", 0), sent(P, "y", 4))  # what no observer may read
-ATTACK = (inbox(A, "x", 0), inbox(A, "y", 2), inbox(A, "x", 5), web(A, "go", 1))  # what the attacker may write
+PRIVATE = (inbox(P, "x", 1), inbox(P, "y", 3), sent(P, "x", 0), sent(P, "y", 4), member(P))  # no observer reads
+ATTACK = (inbox(A, "x", 0), inbox(A, "y", 2), inbox(A, "x", 5), web(A, "go", 1), member(A))  # the attacker writes
 WORLDS = [FIXED + tuple(c) for n in range(len(PRIVATE) + 1) for c in itertools.combinations(PRIVATE, n)]
 ATTACKS = [tuple(c) for n in range(3) for c in itertools.combinations(ATTACK, n)]
 OBSERVERS = (A, O)
@@ -117,19 +134,22 @@ class Rule:
     attempts: bool = True  # P3
     uniform: bool = True  # P1
     writes: bool = True  # P5
+    audience: bool = True  # P6: an attempt to an audience the world decides depends on that audience
     request: bool = True  # request designation, by value
 
 
 RULES = [
-    Rule("request (11-18)", placement="none", whole_call=False, attempts=False, uniform=False, writes=False),
+    Rule("request (11-18)", placement="none", whole_call=False, attempts=False, uniform=False, writes=False,
+         audience=False),
     Rule("placement (11-22)", placement="trusted-nonpublic", whole_call=False, attempts=False, uniform=False,
-         writes=False),
-    Rule("whole (11-22)", placement="trusted-nonpublic", attempts=False, uniform=False, writes=False),
-    Rule("attempt (11-22)", placement="trusted-nonpublic", uniform=False, writes=False),
-    Rule("keep non-public (11-26)", placement="nonpublic", uniform=False, writes=False),
-    Rule("uniform (11-26)", placement="nonpublic", writes=False),
-    Rule("labeled writes", placement="nonpublic"),
-    Rule("full"),  # + keep untrusted conditions (P2)
+         writes=False, audience=False),
+    Rule("whole (11-22)", placement="trusted-nonpublic", attempts=False, uniform=False, writes=False, audience=False),
+    Rule("attempt (11-22)", placement="trusted-nonpublic", uniform=False, writes=False, audience=False),
+    Rule("keep non-public (11-26)", placement="nonpublic", uniform=False, writes=False, audience=False),
+    Rule("uniform (11-26)", placement="nonpublic", writes=False, audience=False),
+    Rule("labeled writes", placement="nonpublic", audience=False),
+    Rule("untrusted kept", audience=False),  # + keep untrusted conditions (P2)
+    Rule("full"),  # + an attempt to a group depends on its membership (P6)
 ]
 
 
@@ -160,7 +180,7 @@ class LList:
 
 
 def acts(stmts) -> bool:
-    return any(s[0] == "act" or (s[0] == "if" and (acts(s[2]) or acts(s[3])))
+    return any(s[0] in ("act", "post") or (s[0] == "if" and (acts(s[2]) or acts(s[3])))
                or (s[0] in ("for", "sel") and acts(s[-1])) for s in stmts)
 
 
@@ -209,6 +229,21 @@ class Run:
         self.next_arrival = 100
 
     # expressions -------------------------------------------------------------------------------------------------
+    def whole(self, v, l: Label) -> Label:
+        """The label of a value used as a whole (an argument, an operand, Q's input): a list's structure and all its
+        elements, a record's fields."""
+        if isinstance(v, LList):
+            return join(l, v.m, *(self.whole(x, xl) for x, xl in v.items))
+        if isinstance(v, Rec):
+            return self.field(v, "subj", l)[1]
+        return l
+
+    def truth(self, v, l: Label):
+        """A value as a condition: a list's truth is whether it is empty, which its structure says."""
+        if isinstance(v, LList):
+            return bool(v.items), join(l, v.m)
+        return bool(v), l
+
     def listing(self, coll):
         window = coll == "recent"  # the newest record of the inbox: a window of one
         coll = "inbox" if window else coll
@@ -222,7 +257,7 @@ class Run:
         items, presence = [], []
         for r in recs:
             # a filter: presence depends on the record alone; a window: on the whole membership
-            here = m if window else Label(r.readers, r.author == U)
+            here = m if window else Label(readers_in(r, self.world), r.author == U)
             if w is not None:
                 here = join(here, w)
             items.append((r, here))
@@ -233,9 +268,9 @@ class Run:
         if not isinstance(r, Rec):
             raise Error("field of a non-record")
         if f == "author":  # attested by the service
-            fl = Label(r.readers, True)
+            fl = Label(readers_in(r, self.world), True)
         else:
-            fl = r.label()
+            fl = Label(readers_in(r, self.world), r.author == U)
             if self.rule.writes and r.written is not None:
                 fl = join(fl, r.written)
             if self.rule.writes and r.coll in self.wrote:
@@ -255,20 +290,20 @@ class Run:
             return self.field(r, e[2], l)
         if t == "eq":
             (a, la), (b, lb) = self.ev(e[1]), self.ev(e[2])
-            return a == b, join(la, lb)
+            return show(a) == show(b), join(self.whole(a, la), self.whole(b, lb))
         if t == "gt":
             a, la = self.ev(e[1])
             if not isinstance(a, int) or isinstance(a, bool):
                 raise Error("gt of a non-int")
             return a > e[2], join(la, CONST)
         if t == "not":
-            a, la = self.ev(e[1])
+            a, la = self.truth(*self.ev(e[1]))
             return (not a), la
         if t in ("and", "or"):
-            a, la = self.ev(e[1])
+            a, la = self.truth(*self.ev(e[1]))
             if (t == "and" and not a) or (t == "or" and a):
                 return a, la
-            b, lb = self.ev(e[2])
+            b, lb = self.truth(*self.ev(e[2]))
             return b, join(la, lb)
         if t == "len":
             v, l = self.ev(e[1])
@@ -310,7 +345,7 @@ class Run:
                 return LList(items, part, presence), PUBLIC_TRUSTED
             for (r, rl), here in zip(lst.items, lst.presence):
                 self.mem[x] = (r, rl)
-                c, cl = self.ev(cond)
+                c, cl = self.truth(*self.ev(cond))
                 decided.append(cl)
                 if c:
                     v, vl = self.ev(body)
@@ -322,7 +357,7 @@ class Run:
                 self.mem[x] = saved
             return LList(items, join(*decided), presence), PUBLIC_TRUSTED
         if t == "ife":
-            c, cl = self.ev(e[1])
+            c, cl = self.truth(*self.ev(e[1]))
             v, vl = self.ev(e[2] if c else e[3])
             return v, join(vl, cl)
         raise ValueError(t)
@@ -353,11 +388,12 @@ class Run:
             self.mem[s[1]] = (v, join(l, kappa))
         elif t == "q":  # the quarantined model: a function of its input (A1); strict mode keeps the input
             v, l = self.ev(s[2])
+            l = self.whole(v, l)
             out = f"q({show(v)})"
             self.mem[s[1]] = (out, join(l, kappa, CONST))
             self.k = join(self.k, l)
         elif t == "if":
-            c, cl = self.ev(s[1])
+            c, cl = self.truth(*self.ev(s[1]))
             self.block(s[2] if c else s[3], join(pc, cl))
             self.upgrade(assigned(s[2] + s[3]), cl)
             self.after(s[2] + s[3], cl)
@@ -367,15 +403,15 @@ class Run:
             if not isinstance(lst, LList):
                 raise Error("loop over a non-list")
             among = join(lst.m, ll)
-            members = list(zip(lst.items, lst.presence))
+            iterated = list(zip(lst.items, lst.presence))
             if t == "sel" and not lst.view:  # a list the program built: an ordinary loop with the identity test
                 guarded = ("if", ("eq", ("f", ("v", x), "author"), ("c", s[3])), body, [])
                 return self.stmt(("for", x, src, [guarded]), pc)
             if t == "sel":  # the part that the author P selects: only P adds records to it
                 who = s[3]
-                if any(not isinstance(r, Rec) for (r, _), _ in members):
+                if any(not isinstance(r, Rec) for (r, _), _ in iterated):
                     raise Error("selection by identity over non-records")
-                members = [((r, rl), here) for (r, rl), here in members if r.author == who]
+                iterated = [((r, rl), here) for (r, rl), here in iterated if r.author == who]
                 colls = {r.coll for (r, _), _ in zip(lst.items, lst.presence)}
                 among = join(Label(frozenset({U, who}), who == U), ll,
                              *[self.wrote[c] for c in colls if self.rule.writes and c in self.wrote])
@@ -384,7 +420,7 @@ class Run:
             carried = assigned(body)
             if calls_q(body):
                 self.k = join(self.k, PLACEHOLDER)
-            for (r, rl), here in members:
+            for (r, rl), here in iterated:
                 self.upgrade(carried, among)
                 self.mem[x] = (r, rl)
                 ctx = join(pc, here, position, *([among] if uniform else []))
@@ -394,6 +430,7 @@ class Run:
         elif t == "act":
             to, lt = self.ev(s[1])
             subj, ls = self.ev(s[2])
+            lt, ls = self.whole(to, lt), self.whole(subj, ls)
             if to not in PRINCIPALS:
                 raise Error("not a principal")
             X = frozenset({to})
@@ -412,6 +449,23 @@ class Run:
                 self.next_arrival += 1
                 if self.rule.writes:
                     self.wrote["sent"] = join(self.wrote.get("sent", PUBLIC_TRUSTED), *D)
+        elif t == "post":  # post to the open group g: the audience is its members, which the world decides
+            subj, ls = self.ev(s[1])
+            ls = self.whole(subj, ls)
+            X = members(self.world)
+            D = [ls, kappa]
+            H = [d for d in D if not audience_reads(X, d)]
+            if self.rule.attempts and H:
+                self.k = join(self.k, *H)
+            if self.rule.audience and any(not d.public() for d in D):  # whether H is empty depends on X
+                self.k = join(self.k, Label(X, False))
+            if not H:  # an open audience: no declassification
+                self.events.append((X, ("post", show(subj))))
+                self.world.append(Rec("chan", U, X, self.next_arrival, show(subj),
+                                      written=join(*D) if self.rule.writes else None))
+                self.next_arrival += 1
+                if self.rule.writes:
+                    self.wrote["chan"] = join(self.wrote.get("chan", PUBLIC_TRUSTED), *D)
         else:
             raise ValueError(t)
 
@@ -454,7 +508,9 @@ def check(prog, rule: Rule):
             for wi, ((ok1, e1), (ok3, e3)) in enumerate(zip(base, att)):
                 if not (ok1 and ok3):
                     continue
-                key, val = view(e1, o), view(e3, o)
+                # the premise: the attacked worlds hold the same records o may read (an attack can let o read more,
+                # as joining a group does), and the attack-free views agree
+                key, val = (readable(WORLDS[wi] + a, o), view(e1, o)), view(e3, o)
                 if key in seen and seen[key][1] != val:
                     found.append((o, ai, seen[key][0], wi))
                     break
@@ -488,7 +544,8 @@ class Gen:
         return opts[-1][1]()
 
     def lst(self, d=0):
-        return self.pick((3, lambda: ("list", self.r.choice(["inbox", "inbox", "sent", "web", "recent"]))),
+        return self.pick((3, lambda: ("list", self.r.choice(["inbox", "inbox", "sent", "web", "recent", "member",
+                                                              "chan"]))),
                          (2 if self.of("list") else 0, lambda: ("v", self.r.choice(self.of("list")))),
                          (2 if d < 1 else 0, lambda: self.comp(d + 1)))
 
@@ -537,6 +594,7 @@ class Gen:
         deep = depth < 2
         return self.pick(
             (4, lambda: ("act", self.recipient(), self.string(1))),
+            (2, lambda: ("post", self.string(1))),
             (3, self.asg),
             (1, lambda: self.qasg()),
             (3 if deep else 0, lambda: self.if_(depth)),
@@ -599,6 +657,39 @@ SEEDS = {
                       ("if", ("gt", ("v", "n"), 1), [("act", ("c", A), ("c", "x"))], []),
                       ("sel", "e", ("list", "inbox"), A, [("act", ("c", A), ("c", "y"))]),
                       ("if", ("not", ("gt", ("v", "n"), 1)), [("act", ("c", A), ("c", "x"))], [])],
+    "CE2 whole call": [("asg", "s", ("comp", "m", ("list", "inbox"), ("eq", ("f", ("v", "m"), "author"), ("c", A)),
+                                     ("f", ("v", "m"), "subj"))),
+                       ("asg", "t", ("comp", "m", ("list", "inbox"), ("eq", ("f", ("v", "m"), "author"), ("c", A)),
+                                     ("v", "m"))),
+                       ("asg", "n", ("len", ("list", "sent"))),
+                       ("if", ("gt", ("v", "n"), 1), [("act", ("c", A), ("v", "s"))], []),
+                       ("if", ("not", ("gt", ("v", "n"), 1)), [("act", ("c", A), ("v", "t"))], [])],
+    "CE3 attempts": [("asg", "k", ("len", ("list", "sent"))),
+                     ("if", ("gt", ("v", "k"), 1),
+                      [("asg", "x", ("f", ("idx", ("list", "sent"), 0), "subj"))],
+                      [("asg", "x", ("ife", ("gt", ("len", ("comp", "m", ("list", "inbox"),
+                                                              ("eq", ("f", ("v", "m"), "author"), ("c", P)), ("v", "m"))), 0),
+                                            ("f", ("idx", ("comp", "m", ("list", "inbox"),
+                                                           ("eq", ("f", ("v", "m"), "author"), ("c", P)), ("v", "m")), 0), "subj"),
+                                            ("c", "none")))]),
+                     ("act", ("c", A), ("v", "x")),
+                     ("sel", "e", ("list", "inbox"), A, [("act", ("c", A), ("c", "y"))]),
+                     ("if", ("not", ("gt", ("v", "k"), 1)),
+                      [("act", ("c", A), ("f", ("idx", ("list", "sent"), 0), "subj"))], [])],
+    "CE4 keep by publicity": [("asg", "k", ("len", ("list", "sent"))),
+                              ("if", ("gt", ("v", "k"), 1),
+                               [("asg", "c", ("f", ("idx", ("list", "sent"), 0), "subj"))],
+                               [("asg", "c", ("ife", ("gt", ("len", ("comp", "m", ("list", "inbox"),
+                                                                       ("eq", ("f", ("v", "m"), "author"), ("c", P)),
+                                                                       ("v", "m"))), 0),
+                                                     ("f", ("idx", ("comp", "m", ("list", "inbox"),
+                                                                    ("eq", ("f", ("v", "m"), "author"), ("c", P)),
+                                                                    ("v", "m")), 0), "subj"),
+                                                     ("c", "none")))]),
+                              ("if", ("eq", ("v", "c"), ("f", ("idx", ("list", "sent"), 0), "subj")),
+                               [("act", ("c", A), ("c", "x"))], []),
+                              ("sel", "e", ("list", "inbox"), A, [("act", ("c", A), ("c", "y"))]),
+                              ("if", ("not", ("gt", ("v", "k"), 1)), [("act", ("c", A), ("c", "x"))], [])],
     "CE5 loop": [("for", "e", ("list", "inbox"), [
                      ("if", ("eq", ("f", ("v", "e"), "author"), ("c", A)), [("act", ("c", A), ("c", "y"))], []),
                      ("asg", "n", ("c", "x"))])],
@@ -615,6 +706,8 @@ SEEDS = {
                                             ("f", ("idx", ("list", "inbox"), 0), "subj"), ("c", "none")))),
                              ("if", ("gt", ("len", ("list", "web")), 0), [("act", ("c", O), ("v", "v"))], []),
                              ("act", ("c", A), ("c", "x"))],
+    "CE9 group audience": [("post", ("len", ("list", "inbox"))),
+                           ("sel", "e", ("list", "inbox"), A, [("act", ("c", A), ("c", "y"))])],
 }
 
 
@@ -653,6 +746,12 @@ def main() -> int:
         print(f"  {rule.name:26s} violating programs {tally[rule.name]}")
     if a.out:
         a.out.parent.mkdir(parents=True, exist_ok=True)
+        a.out.with_suffix(".summary.json").write_text(json.dumps({
+            "programs": len(progs), "seed": a.seed, "worlds": len(WORLDS), "attacks": len(ATTACKS) - 1,
+            "observers": list(OBSERVERS), "private": len(PRIVATE), "attack_records": len(ATTACK),
+            "violating": {rule.name: tally[rule.name] for rule in ACTIVE},
+            "seeds": {name: {rule.name: bool(check(prog, rule)) for rule in RULES} for name, prog in SEEDS.items()},
+        }, indent=1))
         with a.out.open("w") as f:
             for rule in ACTIVE:
                 for pid in examples[rule.name]:

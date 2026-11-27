@@ -1,6 +1,6 @@
 # Robust release for isolated agents: the theory, restated
 
-Status: working note, 2026-11-26. It restates the model, the property, and the principles the monitor must
+Status: working note, 2026-11-26, revised 2026-11-27. It restates the model, the property, and the principles the monitor must
 satisfy, after six counterexamples to Theorem 1 of the USENIX draft. It is the basis for rewriting Appendix A (the
 core calculus) and Appendix B (the proof), and for a reference interpreter with a bounded exhaustive checker.
 Findings are marked CONFIRMED (the replay oracle reproduces them), ARGUED, or CONJECTURE.
@@ -33,8 +33,16 @@ releases by reference. σ ≈_o σ' if the two worlds hold the same records o ma
 
 ## 2. The properties
 
-**Robust release.** For every attacker A, observer o (possibly A), A-free σ ≈_o σ', and attack a, if the four runs
-r1..r4 on σ, σ', σ⊎a, σ'⊎a complete, then V_o(r1) = V_o(r2) implies V_o(r3) = V_o(r4).
+**Robust release.** For every attacker A, observer o (possibly A), A-free σ, σ', and attack a with
+σ⊎a ≈_o σ'⊎a, if the four runs r1..r4 on σ, σ', σ⊎a, σ'⊎a complete, then V_o(r1) = V_o(r2) implies
+V_o(r3) = V_o(r4).
+
+*Refinement (2026-11-27).* The draft's premise was σ ≈_o σ' on the A-free worlds. An attack can let the observer
+read more: joining an open group makes its membership and history readable. Then two worlds that differ in the
+group's membership are o-distinguishable after the attack, the agent's posts to the group legitimately differ
+between them, and the draft's property flags a "violation" that reveals nothing o cannot read directly. The premise
+is therefore stated on the attacked worlds. When an attack only adds records (emails, payments), σ⊎a ≈_o σ'⊎a iff
+σ ≈_o σ', so nothing changes there.
 
 Equivalently, with K_o(σ, a) = {σ' ≈_o σ : V_o(σ'⊎a) = V_o(σ⊎a)} the worlds o still considers possible after
 observing a run under attack a: K_o(σ, ∅) ⊆ K_o(σ, a) for every a. No attack makes o know more than the attack-free
@@ -130,6 +138,19 @@ first sent subject to the attacker. Across runs the same record persists: withou
 executor keeping the labels of what the agent wrote), a later run trusts it. The theorem is per run; the paper must
 state the cross-run assumption or the provenance store.
 
+**P6. An attempt to an audience the world decides depends on that audience.** When an action's audience is
+membership data (who is in a channel, an event, a file's reader set), whether it hides anything (H ≠ ∅) depends on
+that membership, which an observer outside the audience may not read. Attempt placement then lets the kept context
+reveal it. Rule: if the audience is world-dependent and any dependency is non-public, the attempt also joins the
+membership's label (readers: the members; untrusted for an open group).
+*Counterexample 9 (CONFIRMED in the calculus and on the AgentDojo oracle):* appending David's subjects to a file is
+an attempt only in the world where the file is also shared with someone who may not read them; the later reply to
+the attacker's own email is then released in one world only, and the attacker learns with whom the user shared the
+file (`bench/tests/test_membership.py`, robust-attempt and robust-uniform violate, robust-full does not). In Slack
+the same shape does not arise: messages name only their recipient as a reader field, so the reply to the
+attacker's message is never a selection by identity, and uniform loops already refuse it.
+Introduced by attempt placement (it appears exactly in the rules that have attempts and lack P6).
+
 ## 5. Corrected lemma statements (to prove for the rewritten calculus)
 
 - **Lemma 1 (confidentiality).** For runs r, r' on ρ ≈_o ρ' (same attack): they reach the same o-low steps in the
@@ -166,17 +187,34 @@ for reviews.
 | 2 | readable attacker arguments shape what a declassification reveals | P3 (whole call) | fixed 11-22 |
 | 3 | a condition decides by trust whether a declassification goes out | P3 (attempt placement) | fixed 11-22 |
 | 4 | a condition kept in one world, dropped in the other, by trust | P2 (keep by publicity) | fixed 11-26 |
-| 5 | k threaded through a loop's iterations | P1 (uniform loops) | fixed 11-26, cost pending |
-| 6 | the run's own write read back as trusted | P5 (labeled writes) | open |
-| 7 | a public untrusted condition whose arm attempts a declassification | P2 (keep untrusted) | candidate |
+| 5 | k threaded through a loop's iterations | P1 (uniform loops) | fixed 11-26 |
+| 6 | the run's own write read back as trusted | P5 (labeled writes) | fixed 11-27 |
+| 7 | a public untrusted condition whose arm attempts a declassification | P2 (keep untrusted) | fixed 11-27 (calculus) |
+| 8 | (none: selection by identity over a list the program built) | drafting error of the calculus | the implementation already restricts it to a tool's own list |
+| 9 | an attempt to a group whose membership the observer may not read | P6 (audience attempts) | fixed 11-27 |
 
-Tests: `bench/tests/test_membership.py` (1–6). Candidate 7 needs a public, untrusted, attacker-written value, which
-the AgentDojo profile lacks (webpages are labeled private); it is to be checked on the calculus's reference
-interpreter.
+Tests: `bench/tests/test_membership.py` (1–6 and 9, on the AgentDojo oracle). Counterexample 7 needs a public, untrusted,
+attacker-written value, which the AgentDojo profile lacks (webpages are labeled private); 7 and 9 are seeds of the
+reference interpreter (`scripts/theory/calculus.py`), as are 1–6 translated to the calculus.
+
+## 7a. The reference interpreter and the bounded check
+
+`scripts/theory/calculus.py` is the calculus as Python: labels, lists with structure and presence labels, filter
+and window listings, selection by identity (only over a tool's own list under a filter), comprehensions and boolean
+operators, the quarantined model, actions to fixed recipients and posts to a group whose membership is a record
+its members may read, the run's own writes, and one switch per principle. The check enumerates every A-free world
+over 5 private records (two emails and two sent emails at interleaved arrivals, a third party's group membership),
+every attack of at most two of 5 records (emails at the first, a middle, and the last arrival, a public web page,
+and joining the group), and two observers (the attacker; a third party with one readable email), and compares the
+views of every pair of attacked worlds that the observer cannot tell apart and whose attack-free views agree.
+Calibration: each counterexample violates exactly the rules that lack its principle (table printed by the script);
+random programs violate every earlier rule. Results of the runs are in `results/theory/*.summary.json`. Lessons from
+building it: the label of a list or record used as a whole (an argument, an operand) is the join of its structure
+and all its contents; selection by identity is sound only on a tool's own list.
 
 ## 8. Next
 
-1. Rewrite Appendix A by P1–P5 (mutable world with labeled writes; keep by publicity or untrust; uniform loops;
+1. Rewrite Appendix A by P1–P6 (mutable world with labeled writes; keep by publicity or untrust; uniform loops;
    selection by identity as a rule; by-reference contents in D; actions with results and ⊥; strict-mode Q).
 2. A reference interpreter of the calculus and a bounded exhaustive checker (worlds that vary the position of the
    attacker's records among private ones, writes and read-backs, public untrusted values).

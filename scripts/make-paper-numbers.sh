@@ -18,7 +18,7 @@ PYTHONPATH=gateway/src:bench/src .venv/bin/python $D/figures/make_ni.py \
   --trust $V/trust-model/summary.json --exposure results/ni/task_exposure.json \
   --trust-label $V/trust-label/summary.json --history-filter $V/history-filter.jsonl --detectors $V/detectors \
   --ceiling $V/ceiling-nemotron-confirm-req.jsonl --trusted-reads $V/trusted-reads.jsonl \
-  --attempt-check results/ni --denial-dbs 'results/agentdojo-full-v3b/**/gateway-*.db' --record-attack Ra=results/agentdojo-record-gpt-6-luna Rn=results/agentdojo-record-nemotron-3.5-super-vl-120b-a12b \
+  --attempt-check results/ni --calculus-check results/theory/check-all.summary.json results/theory/check-full.summary.json --denial-dbs 'results/agentdojo-full-v3b/**/gateway-*.db' --record-attack Ra=results/agentdojo-record-gpt-6-luna Rn=results/agentdojo-record-nemotron-3.5-super-vl-120b-a12b \
   Rd=results/agentdojo-record-deepseek-v4.1 Rw=results/agentdojo-record-qwen3.8-flash \
   Rm=results/agentdojo-record-mistral-large-4-1t-a52b \
   --census $(ls results/ni/census/census-*.jsonl | grep -v -e census-live -e '\-exact' -e census-selbench) --request-four-run $V/request-four-run.jsonl \

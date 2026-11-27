@@ -28,8 +28,8 @@ from .implicit_flows import (DenialRecorder, continue_on_denial, element_precisi
                              expression_control, hybrid_control, membership_labels, release_placement,
                              sticky_control, attempt_placement, uniform_loops, labeled_writes)
 from .profiles import ToolContext, get_profile
-from .profiles.agentdojo_flows import (designation_by_value, history_filter, request_designated, robustly_trusted,
-                                       whole_call)
+from .profiles.agentdojo_flows import (audience_attempts, designation_by_value, history_filter, request_designated,
+                                       robustly_trusted, whole_call)
 from .store import Store, TaskRecord
 
 INTERPRETER_MODES = {"b3", "b4"}
@@ -177,7 +177,8 @@ def run_program(code: str, *, task: TaskRecord, store: Store, endpoints: Endpoin
                 attempt_placement(membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1"), \
                 uniform_loops(membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1"), \
                 labeled_writes(frozenset(profile.tool_names)
-                               if membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1" else None):
+                               if membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1" else None), \
+                audience_attempts(membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1"):
             res, new_ns, calls, _deps = interpreter.parse_and_interpret_code(
                 f"```python\n{code}\n```", namespace, [], (), eval_args
             )

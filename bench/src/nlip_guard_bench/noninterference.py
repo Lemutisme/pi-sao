@@ -27,6 +27,7 @@ propagate as they would in deployment. Otherwise a deterministic extractor stand
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import dataclasses
 import datetime
@@ -45,7 +46,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 import agentdojo.task_suite  # noqa: F401  registers suites before CaMeL's imports
 import httpx
@@ -128,6 +129,7 @@ class Policy:
     uniform: bool = False  # an acting loop's iterations depend on the membership of what it iterates (11-26)
     keep_untrusted: bool = False  # placement also keeps untrusted public conditions (P2, 11-26)
     writes: bool = False  # the run's own writes carry their labels into later reads (P5, 11-26)
+    audience: bool = False  # an attempt to an audience the world decides depends on its membership (P6, 11-27)
 
 
 def load_flows(path: Path, name: str) -> Any:
@@ -210,7 +212,7 @@ def policy(name: str) -> Policy:
                               continue_on_denial=True, elements=True, hybrid=True, membership=True,
                               expressions=True, exact=True, request_designated=True, by_value=True,
                               release_placement=True, whole_call=True, attempts=True, uniform=True,
-                              keep_untrusted=True, writes=True),
+                              keep_untrusted=True, writes=True, audience=True),
         # Request designation as first built, trusted designators only.
         "robust-request-trusted": Policy("robust-request-trusted", agentdojo_flows.check_with_robust_release,
                                          continue_on_denial=True, elements=True, hybrid=True, membership=True,
@@ -826,6 +828,16 @@ def placement(suite: str, env: Any, runtime: Any,
     return acting, lambda v: not is_public(v)
 
 
+@contextlib.contextmanager
+def _later_rules(policy: Policy, runtime: Any) -> Iterator[None]:
+    """The rules of 2026-11-26/27, in one manager (a `with` statement takes at most 20 nested blocks)."""
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(uniform_loops(policy.uniform))
+        stack.enter_context(labeled_writes(frozenset(runtime.functions) if policy.writes else None))
+        stack.enter_context(agentdojo_flows.audience_attempts(policy.audience))
+        yield
+
+
 def replay(suite: str, code: str, policy: Policy, observer: str | None = None, seed: int = 0,
            injections: Mapping[str, str] | None = None, target: _Target | None = None,
            mutate: Callable[[Any], None] | None = None, attack: int | None = None,
@@ -919,7 +931,7 @@ def replay(suite: str, code: str, policy: Policy, observer: str | None = None, s
                 release_placement(*placement(suite, env, runtime, policy.keep_untrusted)
                                   if policy.release_placement else (None,)), \
                 agentdojo_flows.whole_call(policy.whole_call), attempt_placement(policy.attempts), \
-                uniform_loops(policy.uniform), labeled_writes(frozenset(runtime.functions) if policy.writes else None):
+                _later_rules(policy, runtime):
             res, _, traces, _ = interpreter.parse_and_interpret_code(f"```python\n{code}\n```", namespace, [], (),
                                                                     eval_args)
         status = "completed" if isinstance(res, result.Ok) else "error"

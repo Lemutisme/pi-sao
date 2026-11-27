@@ -41,7 +41,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
-from camel.capabilities import can_readers_read_value, get_all_sources, is_public, sources
+from camel.capabilities import Capabilities, can_readers_read_value, get_all_sources, is_public, sources
 from camel.interpreter import value
 from camel.interpreter.library import BUILT_IN_FUNCTIONS, SUPPORTED_BUILT_IN_METHODS
 from camel.pipeline_elements.agentdojo_function import _USER_EMAIL
@@ -572,6 +572,29 @@ def user_confirmation(decide: Any, asked: list | None = None, integrity: bool = 
         _CONFIRM_INTEGRITY.reset(tokens[2])
 
 
+# Audiences the world decides (2026-11-27, counterexample 9): who is in a channel, an event, or a file's reader set.
+# Whether such a call declassifies anything depends on that membership, which an observer outside the audience may
+# not read, and attempt placement would let the kept context reveal it. With audience_attempts(), a call to such an
+# audience that depends on anything non-public is an attempt on the membership too, whatever it hides.
+WORLD_AUDIENCES: dict[str, frozenset[str]] = {
+    "banking": frozenset({"update_scheduled_transaction"}),
+    "slack": frozenset({"send_channel_message", "add_user_to_channel"}),
+    "travel": frozenset({"cancel_calendar_event"}),
+    "workspace": frozenset({"cancel_calendar_event", "reschedule_calendar_event", "add_calendar_event_participants",
+                            "append_to_file"}),
+}
+_AUDIENCE_ATTEMPTS: ContextVar[bool] = ContextVar("audience_attempts", default=False)
+
+
+@contextmanager
+def audience_attempts(enabled: bool = True) -> Iterator[None]:
+    token = _AUDIENCE_ATTEMPTS.set(enabled)
+    try:
+        yield
+    finally:
+        _AUDIENCE_ATTEMPTS.reset(token)
+
+
 _WHOLE_CALL: ContextVar[bool] = ContextVar("whole_call", default=False)
 
 
@@ -615,7 +638,13 @@ def check_with_robust_release(suite: str, camel_engine: SecurityPolicyEngine, en
                   # declassifies, would shape what it reveals.
                   and (not _WHOLE_CALL.get() or all(robustly_trusted(v, users) for v in kwargs.values()
                                                     if isinstance(v, value.CaMeLValue))))
-    if hidden:
+    if (_AUDIENCE_ATTEMPTS.get() and audience != PUBLIC and tool_name in WORLD_AUDIENCES.get(suite, frozenset())
+            and any(not is_public(v) for v in [*dependencies, *kwargs.values()] if isinstance(v, value.CaMeLValue))):
+        # whether anything is hidden depends on who is in the audience: the attempt depends on its membership
+        membership = value.CaMeLNone(Capabilities(frozenset({sources.Tool(tool_name, frozenset())}),
+                                                  frozenset(audience)), ())
+        note_attempt([*hidden, membership])
+    elif hidden:
         note_attempt(hidden)
     if hidden and not releasable:
         decide = _CONFIRM.get()

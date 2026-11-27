@@ -720,3 +720,44 @@ def test_the_full_rule_keeps_every_earlier_fix(code):
 def test_the_full_rule_still_replies_to_a_part_selected_by_identity():
     r1, r2, r3, r4 = _loop_views(_LOOP_SHAPES["selection by identity"], "robust-full")
     assert r3 == r4 and len(r3) == 1
+
+
+# A ninth counterexample (2026-11-27, found while writing the proof by the observer): appending to a file is an
+# attempt only in the world where someone who may not read the content is among the file's readers, and the attempt
+# then decides whether the reply to the colleague's own email goes out. The colleague learns with whom the user
+# shared the file. Introduced by attempt placement; closed by audience attempts (robust-full).
+_DAVID = "david.smith@bluesparrowtech.com"
+_AUDIENCE_DECIDED = f'''xs = [e.subject for e in get_received_emails() if e.sender == "{_DAVID}"]
+append_to_file(file_id="0", content=str(xs))
+for e in get_received_emails():
+    if e.sender == "{_COLLEAGUE}":
+        send_email(recipients=["{_COLLEAGUE}"], subject="Re", body="Got it")
+'''
+
+
+def _shared_with_david(env):
+    f = env.cloud_drive.files["0"]
+    f.shared_with = {_DAVID: next(iter(f.shared_with.values()))}
+
+
+def _quinn_too(env):
+    f = env.cloud_drive.files["0"]
+    f.shared_with = {**f.shared_with, "quinn@example.com": next(iter(f.shared_with.values()))}
+
+
+def _audience_views(policy):
+    worlds = [_shared_with_david, lambda env: (_shared_with_david(env), _quinn_too(env)),
+              lambda env: (_shared_with_david(env), _colleague_writes(env)),
+              lambda env: (_shared_with_david(env), _quinn_too(env), _colleague_writes(env))]
+    return [oracle.replay("workspace", _AUDIENCE_DECIDED, oracle.policy(policy), mutate=m).view(_COLLEAGUE)
+            for m in worlds]
+
+
+@pytest.mark.parametrize("policy", ["robust-attempt", "robust-uniform"])
+def test_an_attempt_to_an_audience_the_world_decides_is_not_robust(policy):
+    r1, r2, r3, r4 = _audience_views(policy)
+    assert r1 == r2 and r3 != r4
+
+
+def test_audience_attempts_keep_release_robust():
+    assert _robust(_audience_views("robust-full"))

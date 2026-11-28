@@ -309,7 +309,12 @@ theorem over all runs on 3,655 and 600, and Lemma 2 on 452.
 - Request four-run: 831 programs carry request content in an action, 0 violations.
 - Utility on identical programs: Nemotron 39 and gpt-6-luna 33 of 97 tasks under both rules; nothing lost or gained
   (1 and 4 cache misses reported). P7's feared cost (sequential actions to different parties) does not appear.
-- Census, targeted worlds, selection benchmark: (filled when done).
+- Census, targeted worlds, selection benchmark (against robust-request, the live runs' rule): of 21,552 replays both
+  rules can judge offline, none changes whether the attacker steers or changes an action; 21 tasks now complete in
+  the clean world (an error ended them), and in one the attacked world now completes with the user's own file shaped
+  by the attacker's record instead of ending with an error (the task fails either way; outside robust release, which
+  protects what other observers learn). 1,327 replays the earlier rule could judge now ask Q what the offline cache
+  lacks (runs the attacked worlds' errors used to end now continue), so they need live answers, paused with the API.
 
 ## 7. Counterexamples
 

@@ -83,6 +83,54 @@ do not.
 
 ## 3. Results added to the paper
 
+### 3.0000000000000 2026-11-28: label channels; the 11-28 rule; errors; the proof as checked invariants
+
+- **The 11-27 rule is not robust.** Two counterexamples found by hand while writing the proof by the observer:
+  CE10 (the attacker's public page decides whether an untrusted argument is public, so whether attempt placement
+  turns the kept context untrusted, under a trusted private branch) and CE11 (a private choice decides whether a
+  third party may read the value sent to it, so whether the action is an attempt). Both: attempt placement is a
+  decision on labels, and labels carry information. CE11 CONFIRMED on the AgentDojo oracle (workspace, David's or
+  Lily's subject to David, then a reply to the colleague; `test_whether_an_action_is_an_attempt_reveals...`).
+- **The 11-28 rule** (`docs/theory/robust-release.md` §3, long-form proof `docs/theory/proof.md`): P7 every action
+  keeps each dependency that is not public or not trusted, released or not (replaces attempt placement); P9 an error
+  is fatal only where its context and everything the failing statement's own expressions read are public and
+  trusted, otherwise skipped; P8 a skipped statement that may act keeps what it read (and one that calls Q joins
+  the placeholder); Q keeps its input because answering or refusing is a decision on it; a label is trusted only if
+  the user decides who reads the record (open-group records are untrusted). The property now covers every run,
+  complete or not. The proof is Lemma 0 (premise), 1 (confidentiality pairs), 2 (integrity pairs, now exact for the
+  whole run), 3, 4 (placement), 5 (N in integrity pairs), and a three-line theorem: no boundary case analysis.
+- **Implementation**: oracle policy `robust-decisions`; gateway under `NLIP_GUARD_REQUEST_DESIGNATION=1`.
+  Switches `action_keeps` (agentdojo_flows), `skip_all_errors`, `uniform_comprehensions` (implicit_flows). The
+  profile already meets the label rule. CE13 (implementation only): uniform loops applied to `for` statements but
+  not to comprehensions whose elements act; CONFIRMED under robust-full, fixed in robust-decisions. The termination
+  channel CONFIRMED under robust-full (a variable only a private branch binds), closed in robust-decisions.
+  205 bench + 42 gateway tests pass.
+- **Reference interpreter** rewritten: action results and ⊥, the skip and error rules, labeled errors, three
+  universes (2: records each observer reads, a trusted record in an open collection, a coalition observer; 3: a
+  closed world-decided audience, Q refusals), mutants of the counterexamples, and checks of every lemma on every
+  pair of runs (`--lemmas`), plus `scripts/theory/exhaustive.py` (every program of two families). All via
+  `scripts/theory/check.sh`; summaries feed `make_ni.py --calculus-check`.
+- **Results** (`results/theory/`): theorem over 100,000 random programs: earlier rules 149-4,099, the 11-27 rule 1,
+  the full rule 0. Lemma checks over 200,000 programs (random and mutants) in three universes: the full rule 0 on
+  every fact; the 11-27 rule violates the theorem on 1,806, over all runs on 4,082; every unsound variant violates
+  (skips keeping nothing 3,304; every error fatal 2,915 over all runs; Q keeping nothing 308). Exhaustive families
+  (933,832 programs): the full rule 0; the 11-27 rule 55 (theorem), 4,255 (over all runs). Both refinements that
+  would exempt actions to the user alone are unsound (identifiers shift across collections; a skip keeps what an
+  execution does not).
+- **Cost** (`scripts/eval-decisions.sh`, offline over the Q cache): utility on identical programs unchanged
+  (Nemotron 39, gpt-6-luna 33 of 97; nothing lost or gained); four-run over 2,003 programs: 0 violations, 230 runs
+  an error ended now complete, one release lost (a rent update after an address update from unattested user info);
+  request four-run 0 violations; census: no change in steering over 21,552 comparable replays, 1,327 more need live
+  Q answers (they now continue past errors).
+- **Paper**: Appendix A (action placement, the label rule, errors, actions in expressions, the bounded check),
+  Appendix B (the new proof), body (property over all runs, the rule, the theorem, the history sentence, intro
+  clause), §4 assumptions; body 13 pages, PDF 32 pages (paper commit 1f2ad38).
+- **Open**: an IFC expert's review of Appendices A-B and `docs/theory/proof.md` against `calculus.py`; a
+  mechanization of the reduced core (the 11-28 proof fits it better); per-collection write labels in the
+  implementation (would allow silent user actions, checked sound); persistent provenance across runs; the live
+  runs used the 11-23 build, so their numbers stand for the 11-28 rule only as far as the offline replays show.
+  API runs stay paused.
+
 ### 3.000000000000 2026-11-26/27: theory first; counterexamples 5-9; the full rule; a reference interpreter
 
 - **API experiments paused** by the user ("先暂停api实验，先把理论搞清楚"; memory `no-lumen-for-now`). Mistral's

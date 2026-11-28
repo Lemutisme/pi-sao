@@ -200,8 +200,9 @@ class Rule:
     audience: bool = True  # P6: an attempt to an audience the world decides depends on that audience
     action_keeps: bool = True  # P7: an action keeps every dependency its decision read that is not public or trusted
     skip_keeps: bool = True  # P8: a skipped statement that may act keeps the label of the value it could not read
-    silent_user: bool = True  # an action to the user, named by a constant, reads no label: it keeps nothing
-    writes_upgrade: bool = True  # P5: a construct upgrades the labels of the collections its body may write
+    silent_user: bool = False  # an action to the user, named by a constant, reads no label: it keeps nothing
+    silent_still_acts: bool = False  # ... but still counts as acting for placement, uniform loops, and skips
+    writes_upgrade: bool = False  # a construct upgrades the labels of the collections its body may write
     skip_errors: bool = True  # P9: an error is fatal only where what it read and its context are public and trusted
     q_keeps: bool = True  # strict mode: a call to Q keeps the label of its input
     request: bool = True  # request designation, by value
@@ -232,14 +233,21 @@ RULES = [
          writes_upgrade=False, skip_errors=False),
     Rule("audience (11-27)", action_keeps=False, skip_keeps=False, silent_user=False, writes_upgrade=False,
          skip_errors=False),  # the rule of the 11-27 draft
-    Rule("full"),  # + an action keeps what its decision read (P7), and so does a skipped statement (P8)
+    Rule("full"),  # + every action keeps what its decision read (P7), and so does a skipped statement (P8); errors
+    # end a run only at public trusted steps (P9): the rule the gateway enforces (robust-decisions)
 ]
-VARIANTS = [  # the full rule without one of its refinements: each should violate, or be the simpler sound rule
-    Rule("full, every action keeps", silent_user=False),
-    Rule("full, writes not upgraded", writes_upgrade=False),
-    Rule("full, skips keep nothing", skip_keeps=False),
-    Rule("full, every error fatal", skip_errors=False),
-    Rule("full, Q keeps nothing", q_keeps=False),
+VARIANTS = [  # the full rule with one refinement more or less: each should violate, or be sound as noted
+    # an action to the user alone, named by a constant, keeps nothing, and a construct upgrades the labels of the
+    # collections its body may write as it upgrades the variables: fails Lemma 2 in universe 3, since a write also
+    # shifts the identifiers of later writes to other collections (the arrival counter is shared)
+    Rule("full, silent user actions", silent_user=True, writes_upgrade=True),
+    Rule("full, silent user actions, writes not upgraded", silent_user=True),  # unsound
+    # an action to the user alone keeps nothing itself, but placement, uniform loops, and skips treat it as an action:
+    # unsound (a skip of the same statement keeps what it read, its execution keeps nothing)
+    Rule("full, silent user actions that still place", silent_user=True, silent_still_acts=True),
+    Rule("full, skips keep nothing", skip_keeps=False),  # unsound
+    Rule("full, every error fatal", skip_errors=False),  # sound over completing runs only
+    Rule("full, Q keeps nothing", q_keeps=False),  # unsound
 ]
 BY_NAME = {r.name: r for r in RULES + VARIANTS}
 
@@ -559,7 +567,7 @@ class Run:
                 self.mem[x] = (Unbound(), l)
 
     def acting(self, stmts) -> bool:
-        return acts(stmts, quiet=self.rule.silent_user and self.rule.action_keeps)
+        return acts(stmts, quiet=self.rule.silent_user and self.rule.action_keeps and not self.rule.silent_still_acts)
 
     def upgrade_writes(self, body, l: Label):
         """The run's writes to a collection act as a variable the body may assign (P5)."""
@@ -1232,13 +1240,14 @@ SEEDS = {
             ("act", ("c", P), ("v", "z")),
             ("act", ("c", O), ("c", "hi"))], [])],
 }
-LEMMA_SEEDS = {  # programs that violate a lemma of a variant of the full rule, though not the theorem here
-    # an action to the user alone keeps nothing, but its write labels the whole sent folder: a construct must
-    # upgrade the collections its body may write, as it upgrades the variables
+LEMMA_SEEDS = {  # programs that violate a variant of the full rule, not an earlier rule
+    # an action to the user alone keeps nothing, but its write labels the whole sent folder: without the write
+    # upgrade, the silent write in one world (P emailed, and the attacker's page exists) makes the user's last sent
+    # subject untrusted, so it is declassified to the attacker in the other world only
     "CE12 silent write": [
-        ("if", ("gt", ("len", _SEL_P), 0), [("act", ("c", U), ("c", "x"))], []),
+        ("if", ("gt", ("len", _SEL_P), 0), [("if", _WEB, [("act", ("c", U), ("c", "x"))], [])], []),
         ("for", "e", ("list", "sent"), [("asg", "t", ("f", ("v", "e"), "subj"))]),
-        ("act", ("c", O), ("c", "y"))],
+        ("act", ("c", A), ("v", "t"))],
 }
 
 

@@ -1,6 +1,6 @@
 # Robust release for isolated agents: the theory
 
-Status: working note. 2026-11-26 first version; 2026-11-27 counterexamples 5-9; **2026-11-28 rewritten**: two
+Status: working note; the detailed proof is docs/theory/proof.md. 2026-11-26 first version; 2026-11-27 counterexamples 5-9; **2026-11-28 rewritten**: two
 counterexamples to the 11-27 rule (10, 11), a new principle that replaces attempt placement (an action keeps what
 its decision read), errors that end a run only at public trusted steps (so the theorem needs no completion
 premise), a refined label rule (trust needs a reader set the user decides), a proof whose lemmas are stated as
@@ -100,21 +100,35 @@ contents of records released by reference}.
 | P2 | Keep by publicity or trust | a construct whose body may act keeps its condition iff keep(ℓ) | CE4, CE7 |
 | P3 | Whole call | a declassification needs every dependency trusted, a closed audience, not inside an iteration over an open collection | CE2 |
 | P4 | Release placement | P2 after If and For | CE1 |
-| P5 | Labeled writes | the run's writes to C label later reads of C (w_C); a construct upgrades w_C of the collections its body may write, as it upgrades the variables it may assign | CE6, CE12 |
+| P5 | Labeled writes | the run's writes to C label later reads of C (w_C) | CE6 |
 | P6 | Audience membership | an action to an audience the world decides, with a non-public dependency, keeps the audience's membership label | CE9 |
-| **P7** | **An action keeps what its decision read** | every action except a silent one keeps ⨆{d ∈ D : keep(d)}; replaces attempt placement (k ⊔ ⨆H) | CE3, CE10, CE11 |
+| **P7** | **An action keeps what its decision read** | every action keeps ⨆{d ∈ D : keep(d)}, released or not; replaces attempt placement (k ⊔ ⨆H) | CE3, CE10, CE11 |
 | **P8** | **A skipped statement keeps what it read** | a statement skipped because it read ⊥ or raised a non-fatal error binds what it assigns to ⊥ labeled ℓ (what it read and κ), upgrades w_C, and keeps ℓ if it may act | needed with P9 (§6) |
 | **P9** | **Errors end a run only at public trusted steps** | an error is fatal iff κ and everything the failing statement's own expressions read (variables and listings, as wholes) are public and trusted; otherwise the statement is skipped (P8) | the termination channel |
 
 The quarantined model is a decision too: whether it answers or refuses depends on its input, so a call to Q keeps
 its input's label (CaMeL's strict mode), and a refusal is an error under P9.
 
-**Silent actions.** An action to the user alone, named by a constant, has a decision that reads no label (its H
-is empty; Req holds): it keeps nothing, and "may act" in P1, P2, and P8 ignores it. This is sound only with the
-second half of P5: the silent write labels every record of its collection through w_C, so a branch that writes in
-one world and not the other must upgrade w_C in both (CE12, checked: without the upgrade, the full rule violates
-the theorem). The simpler rule in which every action keeps (no silent actions) is also checked sound; it refuses
-more (after sending the user a private summary, every later step is private).
+**Silent actions (a checked refinement, not in the implemented rule).** An action to the user alone, named by a
+constant, has a decision that reads no label (its H is empty; Req holds), so it could keep nothing, with "may act"
+in P1, P2, and P8 ignoring it. That is sound only if a construct also upgrades w_C of the collections its body may
+write, as it upgrades the variables it may assign: the silent write labels every record of its collection, so a
+branch that writes in one world and not the other must label the collection in both (CE12: without the upgrade the
+theorem fails). The implementation keeps every action (its labeled writes are one summary that every later tool
+result depends on, which would cancel most of the gain), and so does the full rule of the calculus; the refinement
+is the variant "full, silent user actions". It is not sound as stated: in universe 3 it fails Lemma 2 once (the
+theorem holds there), because a write also changes the identifiers later writes get (the model's arrival counter is
+shared across collections, as AgentDojo's email IDs are across the received and sent folders): a silent write under
+an untrusted condition shifts the identifier of a later trusted write to another collection. Silent actions would
+also need the upgrade to cover every collection whose identifiers a write can shift. The full rule is immune: any
+write whose occurrence differs between the runs of a pair has a kept reason (P2, P7, P8), so every later step that
+could read a shifted identifier is high or untrusted. A second refinement, an action to the user alone keeping
+nothing itself but still counting as an action for placement, uniform loops, and skips ("full, silent user actions
+that still place"), is unsound too: the theorem fails on 2-3 of 24,000 programs per universe, because a skip of the
+same statement keeps what it read (P8) while its execution keeps nothing, so a silent action whose argument fails to
+evaluate in one world only leaves different kept contexts. The lesson: an action's occurrence affects the world
+beyond its own audience (write labels, identifiers), so its decision is never label-free, and every action keeps.
+The cost on the recorded programs is one release (§6b).
 
 **Why P7 is the right replacement for attempt placement (ARGUED).** The monitor's release decision at an action
 reads the labels of D: whether X reads each d (H), their trust (Rel), ρ and the designators' trust (Req). Labels are
@@ -164,10 +178,9 @@ with equal o-low states, and end at the same step. Hence L_o(r) = L_o(r').
   evaluation fails in one run and not the other, the result in the other is o-high.
 - *If.* An o-low condition takes the same arm. An o-high one runs its arms at o-high steps; afterwards both runs
   upgrade the arms' assigned variables (unassigned ones become unbound with the condition's label) and their
-  written collections' w_C with the condition, and keep the condition if an arm may act non-silently
-  (keep holds: it is not public). Then k is o-high and no later step is o-low. Otherwise the arms changed nothing an
-  o-low step reads: no k (silent actions keep nothing; Q's placeholder joins in both runs), and silent writes go to
-  the user's collections, whose structure is o-high and whose w_C both runs upgraded.
+  written collections' w_C with the condition, and keep the condition if an arm may act (keep holds: it is not
+  public). Then k is o-high and no later step is o-low. Otherwise the arms changed nothing an o-low step reads: no
+  action ran, and Q's placeholder joins in both runs.
 - *For.* An o-low structure: the same items in the same order, all with o-low presence. An o-high structure: every
   body step is o-high; both runs upgrade the carried variables and written w_C with the membership at each
   iteration and after, keep it if the body may act (P1: then every iteration ran under it), and join the
@@ -176,8 +189,7 @@ with equal o-low states, and end at the same step. Hence L_o(r) = L_o(r').
   world-decided X is equal if o is a member (A2), and if o is not, X may differ, but then the event is not in V_o,
   its write goes to records whose readers are X and to a collection whose structure is o-high, the result carries
   X's membership, and so does k (P6) when some d is not public; when all are public, H is empty whatever X is. If some
-  d is o-high, P7 keeps it (it is not public): k is o-high in both runs, unless the action is silent, whose decision
-  reads no label and whose write is labeled by D in both runs. **This is the case CE10 and CE11 break under attempt
+  d is o-high, P7 keeps it (it is not public): k is o-high in both runs. **This is the case CE10 and CE11 break under attempt
   placement:** H, and so the part of D joined to k, depended on labels that differ between the runs.
 - *Q.* An o-low input gives the same answer or refusal; an o-high input makes k o-high in both runs.
 - *Skips and errors.* A ⊥ or error decided by o-low reads happens in both runs alike. One decided by o-high reads
@@ -197,19 +209,18 @@ states (values and labels, readers included) and end at the same step.
   the trusted part.
 - *Constructs.* An untrusted condition or membership is kept if the body may act (keep: not trusted), so k is
   untrusted in both runs afterwards; otherwise both runs upgrade the assigned variables and written w_C.
-- *Act* at a trusted step: if some d is untrusted, P7 keeps it and k is untrusted in both runs (a silent action's
-  decision is the same in both, and its write labels w_C untrusted in both). If all d are trusted they are equal,
+- *Act* at a trusted step: if some d is untrusted, P7 keeps it and k is untrusted in both runs. If all d are trusted they are equal,
   the designators are equal, and a closed audience is equal; an open audience can differ, but then P6 keeps its
   untrusted membership when some d is not public, and H is empty in both runs when all are public.
-- *The run's own writes.* A write at an untrusted step either keeps (P7) or, if silent, is upgraded into w_C after
-  the construct (P5), so a later trusted step never reads a closed collection the attacker's data reached.
+- *The run's own writes.* A write at an untrusted step keeps its untrusted κ (P7), so a later trusted step never
+  reads a closed collection the attacker's data reached.
 
 **Lemma 3 (where declassification happens).** A release whose audience meets o and has some d ∈ D that o may not
 read has d ∈ H, so Rel requires a closed audience and every d ∈ D and every designator trusted: it is at a trusted
 step (κ ∈ D) with trusted arguments.
 
 **Lemma 4 (placement).** In every run, V_o = L·N: every declassification for o follows every o-transparent
-release in V_o. A declassification for o is not silent (o does not contain u), so P7 keeps its o-high dependency,
+release in V_o. P7 keeps a declassification's o-high dependency,
 and every later step is o-high; an o-transparent release has κ ∈ D o-low.
 
 **Lemma 5 (declassifications in integrity pairs).** N_o(r) = N_o(r') for r on σ, r' on σ⊎a. Every release in either
@@ -256,9 +267,49 @@ Bugs the lemma checks found in the interpreter itself (not the rule), fixed: a c
 an error was raised inside it; an error's label omitted the guards that decided its evaluation (the first operand
 of `and`, a conditional's condition) and the absence of an earlier error (now: everything the statement reads).
 
-## 6a. Results
+## 6a. Results (2026-11-28, `scripts/theory/check.sh`, results/theory/)
 
-(to be filled from results/theory/*.summary.json)
+The theorem over completing runs, 100,000 random programs, universe 1 (`check-all`): the eight rules before 11-27
+violate it on 149 to 4,099 programs, the 11-27 rule on 1, the full rule on none. Random programs alone hardly ever
+build the 11-27 rule's counterexamples.
+
+Lemma checks, random programs and mutants of the counterexamples (`lemmas-u{1,2,3}`), programs violating each fact:
+
+| Rule | universe | programs | theorem | over all runs | Lemma 1 | Lemma 2 | N in integrity pairs | ends alike |
+|---|---|---|---|---|---|---|---|---|
+| 11-27 | 1 | 100,000 | 869 | 2,017 | 1,124 | 1,011 | 385 | 29,437 |
+| 11-27 | 2 | 50,000 | 428 | 984 | 536 | 515 | 216 | 15,253 |
+| 11-27 | 3 | 50,000 | 509 | 1,081 | 586 | 533 | 247 | 13,595 |
+| **full** | 1, 2, 3 | 200,000 | **0** | **0** | **0** | **0** | **0** | **0** |
+| silent user actions | 1 / 2 / 3 | | 0 | 0 | 0 | 0 / 0 / 1 | 0 | 0 |
+| silent, writes not upgraded | 1 / 2 / 3 | | 662 / 352 / 310 | | | | | |
+| skips keep nothing | 1 / 2 / 3 | | 1,600 / 864 / 840 | | | | | |
+| every error fatal | 1 / 2 / 3 | | 0 | 1,443 / 724 / 748 | 0 | 0 | 0 | |
+| Q keeps nothing | 1 / 2 / 3 | | 180 / 64 / 64 | | | | | |
+
+Placement (Lemma 4) and the premise (Lemma 0) fail for no rule.
+
+Exhaustive families, universe 1 (`exhaustive-{three,pairs}`, `scripts/theory/exhaustive.py`): every program that
+computes a value (an assignment of one of 6 strings, a conditional expression of two, Q's answer, or an action), then
+acts under one of 14 conditions or a loop or not, then acts toward an observer (359,268 programs), and every pair of
+statements from that vocabulary (574,564 programs). The full rule violates nothing in either. The 11-27 rule violates
+the theorem on 55 programs of the first family (none of the pairs: two statements cannot build CE10 or CE11), the
+theorem over all runs on 3,655 and 600, and Lemma 2 on 452.
+
+## 6b. Cost of the 11-28 rule (`scripts/eval-decisions.sh`, offline over the Q cache, robust-full vs robust-decisions)
+
+- Records four-run over the programs of run v2 (2,003): no four-run violation. 233 programs differ: 230 that ended
+  with an error now complete (P9), one release more reaches an observer, and two programs now share the packing list
+  the user asked for with the friend the user named (a declassification the four-run check accepts); the oracle's
+  presence check flags those two only because the shared file's `last_modified` comes from the wall clock. One
+  release is lost: a banking program updates the user's address from `get_user_info` (unattested, hence untrusted)
+  before it updates the rent to the landlord; P7 keeps the untrusted address, so the rent update, a declassification,
+  is refused. Under the 11-27 rule an action to the user alone kept nothing (and the refinements that would restore
+  that are unsound, §3).
+- Request four-run: 831 programs carry request content in an action, 0 violations.
+- Utility on identical programs: Nemotron 39 and gpt-6-luna 33 of 97 tasks under both rules; nothing lost or gained
+  (1 and 4 cache misses reported). P7's feared cost (sequential actions to different parties) does not appear.
+- Census, targeted worlds, selection benchmark: (filled when done).
 
 ## 7. Counterexamples
 
@@ -275,18 +326,24 @@ of `and`, a conditional's condition) and the absence of an earlier error (now: e
 | 9 | an attempt to a group whose membership the observer may not read | P6 | fixed 11-27, CHECKED |
 | 10 | the attacker decides whether an untrusted argument is public, so whether k turns untrusted | P7 | 11-28, CHECKED |
 | 11 | a private choice decides whether a third party reads a value, so whether k turns private | P7 | 11-28, CHECKED |
-| 12 | a silent write in one arm labels the whole collection in one world | P5 (write upgrade) | 11-28, CHECKED (lemma) |
+| 12 | a silent write in one arm labels the whole collection in one world (silent variant only) | write upgrade | 11-28, CHECKED |
+| 13 | an action inside a comprehension: the implementation applied uniform loops to `for` statements only | P1 (implementation) | 11-28, CONFIRMED, fixed in robust-decisions |
 
 Each pass's fix created the next pass's counterexamples (attempt placement → 4, 9, 10, 11; keeping every non-public
 condition → 5; silent actions → 12), which is why the check now tests the lemmas rather than only the theorem.
+Counterexample 13 is of another kind: the rule was right and the implementation applied it to one syntactic form of
+a loop only; it was found by going through the executor's constructs against the calculus (actions in conditional
+expressions and boolean operators were already placed; in comprehensions they were not).
 
 ## 8. Open
 
-1. The implementation (gateway executor and oracle policy `robust-full`) has P1-P6; it needs P7 (replace
-   `note_attempt(hidden)` by the kept dependencies), the label rule for open-group records, P9 and P8 (generalize
-   the skip of Skipped-derived errors), and, if silent actions are kept, the write upgrade. Then the offline cost
-   evaluation (`scripts/eval-full.sh`) and the AgentDojo oracle test of CE11 (CE10 needs a public untrusted value,
-   which the AgentDojo profile lacks).
+1. Implemented (11-28): oracle policy `robust-decisions` and the gateway (under NLIP_GUARD_REQUEST_DESIGNATION=1)
+   add P7 (`action_keeps`), P8-P9 (`skip_all_errors`, which also binds a variable only an arm not taken would bind),
+   and uniform loops for acting comprehensions (`uniform_comprehensions`, CE13). The profile already meets the label
+   rule (Slack has no user identity, so every channel message is untrusted; the user's events and files are closed
+   audiences). Oracle tests: CE11, the termination channel, CE13, and every earlier counterexample under the new
+   rule (`bench/tests/test_membership.py`). CE10 needs a public untrusted value, which the AgentDojo profile lacks.
+   Offline cost: `scripts/eval-decisions.sh` (§6b).
 2. An IFC expert's review of Appendices A-B against `calculus.py`.
 3. A mechanization (§9).
 
@@ -302,7 +359,7 @@ record into a closed collection (P5), P7. Big-step semantics with errors as outc
 
 *Drop first, add later.* Comprehensions and `and`/`or` (desugar to if/for); Q (A1 makes it a function symbol);
 windows; request designation; selection by identity (dropping it only refuses more); group audiences and P6;
-silent actions (drop them: every action keeps).
+silent actions (the implemented rule has none).
 
 *Proof plan.* The 11-28 proof is a better fit than the 11-27 one: two simulation relations (o-low equivalence,
 trusted equivalence) proved separately as invariants, and a three-line theorem, with no case analysis that mixes

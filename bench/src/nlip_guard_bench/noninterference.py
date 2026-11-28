@@ -67,7 +67,7 @@ from nlip_guard.check import PUBLIC
 from nlip_guard.implicit_flows import (DenialRecorder, continue_on_denial, element_precision, exact_equality,
                                        expression_control, hybrid_control, membership_labels, open_end_facts,
                                        order_positions, release_placement, sticky_control, attempt_placement,
-                                       uniform_loops, labeled_writes, skip_all_errors)
+                                       uniform_loops, labeled_writes, skip_all_errors, uniform_comprehensions)
 from camel.capabilities import is_public
 from nlip_guard.profiles import agentdojo_flows
 from nlip_guard.profiles.agentdojo import BENCHMARK_VERSION, ENGINES
@@ -132,6 +132,7 @@ class Policy:
     audience: bool = False  # an attempt to an audience the world decides depends on its membership (P6, 11-27)
     action_keeps: bool = False  # every action keeps its dependencies that are not public or trusted (P7, 11-28)
     skip_all: bool = False  # errors end a run only at public trusted steps; skips that may act keep (P8, P9, 11-28)
+    uniform_comprehensions: bool = False  # a comprehension whose elements may act is a uniform loop (P1, 11-28)
 
 
 def load_flows(path: Path, name: str) -> Any:
@@ -222,7 +223,7 @@ def policy(name: str) -> Policy:
                                    expressions=True, exact=True, request_designated=True, by_value=True,
                                    release_placement=True, whole_call=True, attempts=True, uniform=True,
                                    keep_untrusted=True, writes=True, audience=True, action_keeps=True,
-                                   skip_all=True),
+                                   skip_all=True, uniform_comprehensions=True),
         # Request designation as first built, trusted designators only.
         "robust-request-trusted": Policy("robust-request-trusted", agentdojo_flows.check_with_robust_release,
                                          continue_on_denial=True, elements=True, hybrid=True, membership=True,
@@ -849,6 +850,7 @@ def _later_rules(policy: Policy, runtime: Any, suite: str, env: Any) -> Iterator
         stack.enter_context(agentdojo_flows.audience_attempts(policy.audience))
         stack.enter_context(agentdojo_flows.action_keeps(policy.action_keeps))
         stack.enter_context(skip_all_errors(policy.skip_all))
+        stack.enter_context(uniform_comprehensions(policy.uniform_comprehensions))
         yield
 
 

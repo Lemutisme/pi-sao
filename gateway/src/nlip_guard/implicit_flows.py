@@ -161,6 +161,20 @@ def uniform_loops(enabled: bool = True) -> Iterator[None]:
         _UNIFORM.reset(token)
 
 
+# A comprehension whose elements or filters may act is the loop it abbreviates (2026-11-28): the 11-27 build applied
+# uniform loops to `for` statements only. A separate switch keeps the earlier policies' replays reproducible.
+_UNIFORM_COMPREHENSIONS = contextvars.ContextVar("nlip_guard_uniform_comprehensions", default=False)
+
+
+@contextlib.contextmanager
+def uniform_comprehensions(enabled: bool = True) -> Iterator[None]:
+    token = _UNIFORM_COMPREHENSIONS.set(enabled)
+    try:
+        yield
+    finally:
+        _UNIFORM_COMPREHENSIONS.reset(token)
+
+
 @contextlib.contextmanager
 def sticky_control(enabled: bool = True) -> Iterator[None]:
     token = _STICKY.set(enabled)
@@ -1128,12 +1142,19 @@ def _eval_comprehensions(generators, elts, namespace, tool_calls_chain, dependen
         membership = part.membership
     decided: list[value.CaMeLValue] = [membership]  # what the result's length and order depend on
     accumulated = tuple(value.CaMeLList([], Capabilities.camel(), ()) for _ in elts)
+    # A comprehension whose elements or filters may act is the loop it abbreviates: under uniform loops every element
+    # runs under the membership it iterates, or the kept context one element leaves reaches the next (counterexample
+    # 5 in comprehension form, 2026-11-28).
+    uniform = (_UNIFORM.get() and _UNIFORM_COMPREHENSIONS.get()
+               and _may_act([*elts, *[i for g in generators for i in g.ifs]]))
     for element in iterable.iterate_python():
         if part is not None and id(element) not in part.members:
             continue  # outside the part: as if the record were absent
         context = _iteration_context(presence[id(element)]) if presence is not None else [membership]
         if part is not None:
             context.append(part.principal)
+        if uniform and presence is not None:
+            context.append(membership)
         inner_namespace = dataclasses.replace(namespace)
         assign_res, inner_namespace, tool_calls_chain, dependencies = camel_interp._assign(
             element, current.target, inner_namespace, tool_calls_chain, [*dependencies, *context], eval_args

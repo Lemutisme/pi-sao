@@ -26,7 +26,8 @@ from .camel_bridge import GuardEngine, TaskBinding
 from .endpoints import Endpoints
 from .implicit_flows import (DenialRecorder, continue_on_denial, element_precision, exact_equality,
                              expression_control, hybrid_control, membership_labels, release_placement,
-                             sticky_control, attempt_placement, uniform_loops, labeled_writes, skip_all_errors)
+                             sticky_control, attempt_placement, uniform_loops, labeled_writes, skip_all_errors,
+                             uniform_comprehensions)
 from .profiles import ToolContext, get_profile
 from .profiles.agentdojo_flows import (action_keeps, audience_attempts, designation_by_value, history_filter,
                                        request_designated, robustly_trusted, whole_call)
@@ -181,7 +182,8 @@ def run_program(code: str, *, task: TaskRecord, store: Store, endpoints: Endpoin
                                robustly_trusted), \
                 audience_attempts(membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1"), \
                 action_keeps(membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1"), \
-                skip_all_errors(membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1"):
+                skip_all_errors(membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1"), \
+                uniform_comprehensions(membership and os.environ.get("NLIP_GUARD_REQUEST_DESIGNATION") == "1"):
             res, new_ns, calls, _deps = interpreter.parse_and_interpret_code(
                 f"```python\n{code}\n```", namespace, [], (), eval_args
             )

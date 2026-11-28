@@ -845,3 +845,28 @@ def test_an_error_a_private_branch_decides_ends_the_run_in_one_world():
 def test_skipping_errors_keeps_release_robust_over_runs_that_end_with_an_error():
     r1, r2, r3, r4 = _views(_ENDS, "robust-decisions")
     assert _robust((r1, r2, r3, r4)) and r3 == r4 and len(r3) == 1
+
+
+# The calculus has actions only as statements, so a comprehension whose elements act must behave as the loop it
+# abbreviates. Without uniform loops in comprehensions, the private email's element keeps its condition (the arm of
+# the conditional expression may act), and the colleague's later element then runs under it: counterexample 5 in
+# comprehension form (2026-11-28).
+_COMPREHENSION_SHAPES = {
+    "conditional element": f'''r = [send_email(recipients=["{_COLLEAGUE}"], subject="Re", body="Got it") if e.sender == "{_COLLEAGUE}" else None
+     for e in get_received_emails()]
+''',
+    "conjunction element": f'''r = [e.sender == "{_COLLEAGUE}" and send_email(recipients=["{_COLLEAGUE}"], subject="Re", body="Got it")
+     for e in get_received_emails()]
+''',
+}
+
+
+@pytest.mark.parametrize("shape", list(_COMPREHENSION_SHAPES))
+def test_a_comprehension_whose_elements_act_is_a_uniform_loop(shape):
+    assert _robust(_loop_views(_COMPREHENSION_SHAPES[shape], "robust-decisions"))
+
+
+@pytest.mark.parametrize("shape", list(_COMPREHENSION_SHAPES))
+def test_the_11_27_build_applied_uniform_loops_to_for_statements_only(shape):
+    r1, r2, r3, r4 = _loop_views(_COMPREHENSION_SHAPES[shape], "robust-full")
+    assert r1 == r2 and r3 != r4

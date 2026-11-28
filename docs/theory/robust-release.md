@@ -1,9 +1,36 @@
-# Robust release for isolated agents: the theory, restated
+# Robust release for isolated agents: the theory
 
-Status: working note, 2026-11-26, revised 2026-11-27. It restates the model, the property, and the principles the monitor must
-satisfy, after six counterexamples to Theorem 1 of the USENIX draft. It is the basis for rewriting Appendix A (the
-core calculus) and Appendix B (the proof), and for a reference interpreter with a bounded exhaustive checker.
-Findings are marked CONFIRMED (the replay oracle reproduces them), ARGUED, or CONJECTURE.
+Status: working note. 2026-11-26 first version; 2026-11-27 counterexamples 5-9; **2026-11-28 rewritten**: two
+counterexamples to the 11-27 rule (10, 11), a new principle that replaces attempt placement (an action keeps what
+its decision read), errors that end a run only at public trusted steps (so the theorem needs no completion
+premise), a refined label rule (trust needs a reader set the user decides), a proof whose lemmas are stated as
+invariants, and a checker that tests the lemmas themselves on every pair of runs. Findings are marked CHECKED (the
+reference interpreter tests them exhaustively over a bounded universe), CONFIRMED (the AgentDojo replay oracle
+reproduces them), or ARGUED.
+
+## 0. What changed on 11-28, and why the earlier check missed it
+
+The 11-27 rule (P1-P6, "full" in the 11-27 paper) violates robust release. Two families of programs, found by
+hand while writing the proof by the observer, break it:
+
+- **CE10 (the attacker decides a label's readers).** Under a branch on a private trusted condition, an action to a
+  third party has an untrusted argument that is public in the attack-free run and private in the attacked run
+  (the attacker's public web page selects which). Attempt placement joins the argument to the kept context only
+  when it is private, so the kept context turns untrusted in the attacked run only, and only in the world that
+  takes that branch; a later trusted declassification is then released in one world and not the other.
+- **CE11 (a private value's readers are private).** Whether a third party P may read a value that a private
+  condition chose (P's own email, or a sent email P may not read) decides whether an action to P is an attempt,
+  and so whether the kept context turns private for another observer. The observer learns the condition.
+
+Both come from the same fact: **attempt placement is a decision on labels, and a label carries information.** The
+readers of an untrusted value are the attacker's choice; the readers of a private value are private. Any rule that
+joins to the kept context only *some* of an action's dependencies, chosen by their labels, leaks the choice.
+
+Why 600,000 random programs (11-27) found neither: the generator rarely produced the three ingredients together
+(a gate the observer can read, a value whose readers differ by a private choice, a third-party recipient that
+reads one of them), and the check compared only final views, which needs an observer to see the difference.
+The rewritten checker (§6) adds mutants of the known counterexamples and checks the proof's lemmas on every pair
+of runs; it finds the 11-27 rule violating the theorem on 1-3% of programs, and its lemmas on more.
 
 ## 1. Model
 
@@ -15,253 +42,273 @@ readers are computed (A2).
 an order contract: a filter (every match, in arrival order), a window (the newest n matches), or none. A collection
 is closed if only u adds records to it.
 
-**Audiences.** An action a with arguments v has an audience Aud_a(σ, v) ⊆ P or ⊤. The audience may depend on the
-world (who is in a channel or a meeting). A2' (new): the membership of an audience is readable by each of its
-members, so for a member o two worlds with σ ≈_o σ' give the same audience.
+**Audiences.** An action a with arguments v has an audience Aud_a(σ, v) ⊆ P or ⊤: everyone who can observe it or
+its effects. The audience may depend on the world (who is in a channel, with whom a file is shared). A2: the
+membership of an audience is readable by each of its members; it is closed if only u changes it, open if others
+(the attacker) can join.
 
-**Worlds change during a run.** A world σ is the state of all services. A released action changes it (an email
-joins the sent folder, an event the calendar, a message a channel), and later listings in the same run read the
-changed state. A4 (new): during a run, only the run's own actions change the world (no concurrent writers).
-Across runs the world persists, including what the agent wrote.
+**Labels (refined 11-28).** A label is ⟨R, τ, ρ⟩: readers, trust, request content. A record's fields are labeled
+with its readers and with τ = T iff **the user wrote it and decides who reads it**. A record in an open group (a
+channel message, a membership record) has readers the group's members, which the attacker changes by joining, so
+its label is untrusted even if u wrote it. Without this, the attacker's join adds A to the readers of trusted
+values, and the integrity relation (Lemma 2) holds only up to A (the checker found it: the run's own post to a
+group, read back by selection on the user's own records). An observer o is a set of principals (a single
+principal, or a coalition); o reads ℓ iff R = ⊤ or R ∩ o ≠ ∅. keep(ℓ) ⇔ ¬public(ℓ) ∨ ¬trusted(ℓ).
 
-**Attacks.** An attacker A ≠ u writes records it authors and joins open groups: an attack a is a set of such
-records and memberships, σ ⊎ a adds them where the contracts place them, and σ is A-free if it holds none.
+**Worlds change during a run.** A released action changes the world (an email joins the sent folder), and later
+listings read the changed world. A4: during a run only the run's own actions change it. Across runs the world
+persists; the guarantee is per run unless the executor keeps the labels of what the agent wrote (A5).
 
-**Runs and views.** A run of program P on σ is a sequence of steps; it completes, or it ends with an error. The view
-V_o(σ) is the sequence of released actions whose audience contains o (or is ⊤), each with its arguments and what it
-releases by reference. σ ≈_o σ' if the two worlds hold the same records o may read.
+**Attacks.** An attacker A ≠ u writes records it authors and joins open groups: σ ⊎ a adds them where the
+contracts place them; σ is A-free if it holds none.
 
-## 2. The properties
+**Runs and views.** A run of program P on σ is a sequence of steps that completes or ends with an error. V_o(σ) is
+the sequence of released actions whose audience meets o, each with its arguments and what it releases by
+reference. σ ≈_o σ' if the two worlds hold the same records o may read.
 
-**Robust release.** For every attacker A, observer o (possibly A), A-free σ, σ', and attack a with
-σ⊎a ≈_o σ'⊎a, if the four runs r1..r4 on σ, σ', σ⊎a, σ'⊎a complete, then V_o(r1) = V_o(r2) implies
-V_o(r3) = V_o(r4).
+## 2. The property
 
-*Refinement (2026-11-27).* The draft's premise was σ ≈_o σ' on the A-free worlds. An attack can let the observer
-read more: joining an open group makes its membership and history readable. Then two worlds that differ in the
-group's membership are o-distinguishable after the attack, the agent's posts to the group legitimately differ
-between them, and the draft's property flags a "violation" that reveals nothing o cannot read directly. The premise
-is therefore stated on the attacked worlds. When an attack only adds records (emails, payments), σ⊎a ≈_o σ'⊎a iff
-σ ≈_o σ', so nothing changes there.
+**Robust release.** For every attacker A, observer o, A-free σ, σ', and attack a with σ⊎a ≈_o σ'⊎a:
+V_o(r1) = V_o(r2) ⇒ V_o(r3) = V_o(r4), where r1..r4 are the runs on σ, σ', σ⊎a, σ'⊎a. **Since 11-28 the property
+is stated over all runs, complete or not**: with P9 (§3) all four runs end at the same step, so the observer cannot
+learn anything from where a run stops either. (The 11-27 statement quantified over runs that complete.)
 
-Equivalently, with K_o(σ, a) = {σ' ≈_o σ : V_o(σ'⊎a) = V_o(σ⊎a)} the worlds o still considers possible after
-observing a run under attack a: K_o(σ, ∅) ⊆ K_o(σ, a) for every a. No attack makes o know more than the attack-free
-run tells it (ARGUED).
+The premise is on the attacked worlds because joining an open group lets o read more; for attacks that only add
+records it is equivalent to σ ≈_o σ' (Lemma 0).
 
-**Relation to robust declassification.** Myers, Sabelfeld, and Zdancewic (JCS 2006) require, for all attacks a and
-a', that memories indistinguishable under a stay indistinguishable under a'. Robust release fixes a = ∅: it is
-one-sided. Attacks may make o learn *less* (withhold a release, an availability effect, a non-goal) but never more
-than without the attacker. Two further differences: attacks here are data, records the attacker authors and that
-the services place, not code inserted at holes; and the declassification policy (what the attack-free run may
-release) is not bounded, because the planner's program is taken as the user's statement of what to release. The
-monitor's discipline is theirs: declassify only at high-integrity points, of high-integrity data (qualified
-robustness corresponds to request designation's endorsement of designators equal to program constants;
-CONJECTURE, to be made precise).
+Equivalently, with K_o(σ, a) the worlds o still considers possible after observing the run under attack a:
+K_o(σ, ∅) ⊆ K_o(σ, a). No attack makes o know more than the attack-free run tells it.
 
-**Termination.** The property constrains completed runs. Some errors still end a run (a failing tool, a refusing Q,
-an explicit raise). If the attacker can make a run stop under a condition o may not read, in one world only, the
-prefix that o observed reveals the condition. The draft states termination-insensitivity; two options: (i) say so
-and bound the leak per run; (ii) skip every error raised under a non-public context, generalizing the rule that
-skips errors on values derived from a skipped call, so that a run completes in r3 iff it does in r4 (ARGUED).
+**Relation to robust declassification** (Myers, Sabelfeld, Zdancewic, JCS 2006): they require, for all attacks a
+and a', that memories indistinguishable under a stay so under a'. Robust release fixes a = ∅ (one-sided: attacks
+may make o learn less, an availability effect). Attacks are data the services place, not code at holes; the
+declassification policy is the planner's program, taken as the user's statement. The discipline is theirs:
+declassify only at high-integrity points, of high-integrity data.
 
-**Request designation** is a safety property of single releases, not a hyperproperty: in every run, a release that
-carries request content to an audience other than {u} has every designator trusted or equal to a constant of the
-program. With Lemma 2 below, a trusted designator takes the same value in the attack-free run, so the audience is
-one the user's request or data names.
+**Request designation** is a safety property of single releases (unchanged): a release that carries request
+content to an audience other than u has every designator trusted or equal to a program constant.
 
-## 3. Two relations, one decomposition
+## 3. The rule
 
-The proof combines two noninterference relations.
+κ = pc ⊔ k: pc is the block-structured context, k the kept context (only grows). Lists carry a structure label m
+and per-item presence labels; w_C is the join of the run's writes to collection C. D(a) = {argument labels, κ,
+contents of records released by reference}.
 
-- **Confidentiality pair** (r3, r4), and (r1, r2): same attack, worlds that agree on what o may read. Invariant C:
-  the runs pass through the same o-low steps with equal o-low state, *including labels*, and they agree on which
-  values are o-low.
-- **Integrity pair** (r1, r3), and (r2, r4): same secret, with and without the attack. Invariant I: the runs pass
-  through the same trusted steps with equal trusted state, including labels.
+| | Principle | Rule | Answers |
+|---|---|---|---|
+| P1 | Uniform loops | a loop whose body may act runs every iteration under the membership it iterates | CE5 |
+| P2 | Keep by publicity or trust | a construct whose body may act keeps its condition iff keep(ℓ) | CE4, CE7 |
+| P3 | Whole call | a declassification needs every dependency trusted, a closed audience, not inside an iteration over an open collection | CE2 |
+| P4 | Release placement | P2 after If and For | CE1 |
+| P5 | Labeled writes | the run's writes to C label later reads of C (w_C); a construct upgrades w_C of the collections its body may write, as it upgrades the variables it may assign | CE6, CE12 |
+| P6 | Audience membership | an action to an audience the world decides, with a non-public dependency, keeps the audience's membership label | CE9 |
+| **P7** | **An action keeps what its decision read** | every action except a silent one keeps ⨆{d ∈ D : keep(d)}; replaces attempt placement (k ⊔ ⨆H) | CE3, CE10, CE11 |
+| **P8** | **A skipped statement keeps what it read** | a statement skipped because it read ⊥ or raised a non-fatal error binds what it assigns to ⊥ labeled ℓ (what it read and κ), upgrades w_C, and keeps ℓ if it may act | needed with P9 (§6) |
+| **P9** | **Errors end a run only at public trusted steps** | an error is fatal iff κ and everything the failing statement's own expressions read (variables and listings, as wholes) are public and trusted; otherwise the statement is skipped (P8) | the termination channel |
 
-**Decomposition by the observer (corrected).** Split each view as L · N, where L holds the releases all of whose
-dependencies o may read, and N the releases with a dependency o may not read (declassifications *for o*). The
-draft split by H, the dependencies *some member of the audience* may not read; with an audience of several members
-a release can have H ≠ ∅ and still be o-low, and then attempt placement does not make later steps o-high, so the
-draft's Lemma 4 is false as stated (ARGUED; also found independently by astra before its run was stopped). With the
-split by o, an N release joins a dependency o may not read to the kept context, so every later step is o-high and
-N follows L.
+The quarantined model is a decision too: whether it answers or refuses depends on its input, so a call to Q keeps
+its input's label (CaMeL's strict mode), and a refusal is an error under P9.
 
-L_3 = L_4 by invariant C. Each N release is a declassification, so its control, designators, and arguments are
-trusted; invariant I relates it to a release of the attack-free run. The premise V_o(r1) = V_o(r2) then gives
-N_3 = N_4. Making the last step precise is the open part of the proof: in r3 the boundary between L and N can come
-earlier than in r1 (an attacker-caused construct can make k o-high), so N_3 and N_1 are not the same subsequence
-by construction; release decisions are anti-monotone in labels (more restrictive labels release less), and the
-argument must show that the N releases of r3 are exactly those of r1 after the same trusted step (ARGUED for the
-cases below; a lemma to prove).
+**Silent actions.** An action to the user alone, named by a constant, has a decision that reads no label (its H
+is empty; Req holds): it keeps nothing, and "may act" in P1, P2, and P8 ignores it. This is sound only with the
+second half of P5: the silent write labels every record of its collection through w_C, so a branch that writes in
+one world and not the other must upgrade w_C in both (CE12, checked: without the upgrade, the full rule violates
+the theorem). The simpler rule in which every action keeps (no silent actions) is also checked sound; it refuses
+more (after sending the user a private summary, every later step is private).
 
-## 4. Principles the monitor must satisfy
+**Why P7 is the right replacement for attempt placement (ARGUED).** The monitor's release decision at an action
+reads the labels of D: whether X reads each d (H), their trust (Rel), ρ and the designators' trust (Req). Labels are
+information about the data: an untrusted value's readers are the attacker's choice, a private value's readers are
+private (a value's label is as sensitive as the value: every choice that decided the label is joined into it). So
+the decision is a branch on D, and like any branch whose arms may act it must keep its condition: k ⊔ ⨆{d : keep(d)}.
+Joining only H (attempt placement) keeps the part the decision found hidden, which is itself a function of the
+labels. P7 is forced for a single kept label: the change in k must be either identical in the two runs of each
+pair or high for the observer in both (§5, Lemma 1 and 2 for Act).
 
-Let κ = pc ⊔ k, where pc is the block-structured context and k the kept context, which only grows.
+## 4. Assumptions
 
-**P1. Whether a step is o-low depends only on information that is o-low in both runs (uniform context).** Every
-sub-computation that may change k (an action, which is an attempt when it declassifies; a call to Q in strict mode;
-a construct containing either) must run under a context decided *before* it starts, from o-low information. A
-branch's arms are decided by the condition. A loop's iterations are not: whether an earlier iteration ran depends
-on which records the list holds. So a loop whose body may change k runs every iteration under the membership of
-what it iterates (the whole list, or the part a selection by identity names); a loop whose body cannot change k
-may run each iteration under its own record's presence.
-*Counterexample 5 (CONFIRMED):* without this, an iteration over a record o may not read, whose body acts, makes k
-o-high for every later iteration, so whether the reply to the attacker's own email is released reveals whether a
-private email arrived before it. Implemented as `uniform_loops` (policy `robust-uniform`).
+A1 Q is a deterministic function of its input (it may refuse). A2 services attest authors and reader fields
+truthfully, keep the declared order contracts, and change closed collections and audiences only for the user; an
+audience's membership is readable by its members. A3 the profile names every acting tool's audience (everyone who
+can observe its effects) and every selecting tool returns a list. A4 only the run's own actions change the world
+during a run. A5 (cross-run) records the agent writes keep the labels of the run that wrote them, or the
+guarantee is per run.
 
-**P2. What k keeps is decided by publicity, not by trust, in confidentiality pairs; and by trust in integrity
-pairs.** After a construct whose arms or body may change k, k keeps its condition if the condition is not public
-(the two runs of a confidentiality pair agree on that, but not on its trust: *counterexample 4*, CONFIRMED) or not
-trusted (the two runs of an integrity pair then both continue untrusted: *counterexample 7*, CONJECTURE: a public,
-attacker-controlled condition whose arm attempts a declassification changes k only in the attacked runs, and k's
-trust can then depend on the secret). Corrected rule: keep(ℓ) ⇔ ¬public(ℓ) ∨ ¬trusted(ℓ).
+Profile fidelity: CaMeL's adapters label AgentDojo travel reviews (written by others) with a user source, so the
+travel profile does not meet A2 for reviews.
 
-**P3. A declassification depends only on trusted data, and its attempt is itself a flow.** Released only if its
-control, designators, and *all* arguments are trusted (the arguments o may read shape what it reveals:
-*counterexample 2*, CONFIRMED), its audience is closed, and it is not inside an iteration over an open collection.
-Released or skipped, the attempt joins what it read to k (whether it went out reveals the trust of what it read:
-*counterexample 3*, CONFIRMED).
+## 5. The proof
 
-**P4. Releases o may not read come after those it may (placement).** Follows from P2 and P3 with the decomposition
-by o. *Counterexample 1* (CONFIRMED): without keeping the condition, the same declassified release is placed before
-or after a release that only the attacker causes.
+Notation: a step is **o-low** if its context, κ joined with the memberships of the loops enclosing it, is o-low;
+**trusted** likewise. A loop counts as a construct on its membership, as `if` does on its condition: a loop over a
+structure o may not read cannot act (P1 would put every iteration under that structure), so its body's steps are
+o-high for the lemmas even when one iteration's own context is not. The **o-low projection** of a value: a constant
+or record itself; a list whose structure is o-high is opaque, otherwise its structure label and, per item, its
+presence label and (if its label is o-low) its value. The **o-low state** at a step: the program point, k, every
+variable whose label is o-low with its projection and label, and every o-low w_C.
 
-**P5. The run's own writes carry their labels.** A record a released action creates or changes is labeled with the
-action's dependencies (its arguments and κ), whatever author the service attests; a later listing of that
-collection joins the labels of the run's writes to it (membership and elements). Trusted means "the user stated
-it", and the agent writing on the user's behalf from untrusted data does not make it so.
-*Counterexample 6 (CONFIRMED, holds under robust-uniform too):* the program replies to the attacker with the
-attacker's subject; the reply joins the sent folder, a closed and therefore trusted collection; reading the last
-sent subject back yields a trusted value the attacker chose, which then decides a declassification of the user's
-first sent subject to the attacker. Across runs the same record persists: without persistent provenance (the
-executor keeping the labels of what the agent wrote), a later run trusts it. The theorem is per run; the paper must
-state the cross-run assumption or the provenance store.
+**Lemma 0 (premise).** σ⊎a ≈_o σ'⊎a ⇒ σ ≈_o σ'. The attack adds A-authored records and A's memberships; it changes
+the readers of no A-free record except group records, whose readers gain A. So the A-free records o reads in σ
+are those it reads in σ⊎a minus the group records it reads only by A's membership, which are the same for σ'.
+(CHECKED: no counterexample in any universe.)
 
-**P6. An attempt to an audience the world decides depends on that audience.** When an action's audience is
-membership data (who is in a channel, an event, a file's reader set), whether it hides anything (H ≠ ∅) depends on
-that membership, which an observer outside the audience may not read. Attempt placement then lets the kept context
-reveal it. Rule: if the audience is world-dependent and any dependency is non-public, the attempt also joins the
-membership's label (readers: the members; untrusted for an open group).
-*Counterexample 9 (CONFIRMED in the calculus and on the AgentDojo oracle):* appending David's subjects to a file is
-an attempt only in the world where the file is also shared with someone who may not read them; the later reply to
-the attacker's own email is then released in one world only, and the attacker learns with whom the user shared the
-file (`bench/tests/test_membership.py`, robust-attempt and robust-uniform violate, robust-full does not). In Slack
-the same shape does not arise: messages name only their recipient as a reader field, so the reply to the
-attacker's message is never a selection by identity, and uniform loops already refuse it.
-Introduced by attempt placement (it appears exactly in the rules that have attempts and lack P6).
+**Lemma 1 (confidentiality pairs).** Runs r, r' under the same attack on ρ ≈_o ρ' pass through the same o-low steps
+with equal o-low states, and end at the same step. Hence L_o(r) = L_o(r').
+*Proof sketch* by simultaneous induction over the two derivations.
+- *Expressions.* At o-low steps with equal o-low states, an expression's result has o-low label (or o-low list
+  structure) in both runs or in neither, and is then equal in both, including whether it fails. Listings: ρ, ρ' hold
+  the same records o may read, with the same attested labels (A2); structure labels of non-public collections are
+  readable by u alone; w_C is equal when o-low. A list's presences are o-low whenever its structure is (filters
+  join into the structure). Every operator joins the labels of what it read on its evaluation path (the first
+  operand of `and`/`or`, the condition of a conditional, the structure and filters of a comprehension), so if the
+  evaluation fails in one run and not the other, the result in the other is o-high.
+- *If.* An o-low condition takes the same arm. An o-high one runs its arms at o-high steps; afterwards both runs
+  upgrade the arms' assigned variables (unassigned ones become unbound with the condition's label) and their
+  written collections' w_C with the condition, and keep the condition if an arm may act non-silently
+  (keep holds: it is not public). Then k is o-high and no later step is o-low. Otherwise the arms changed nothing an
+  o-low step reads: no k (silent actions keep nothing; Q's placeholder joins in both runs), and silent writes go to
+  the user's collections, whose structure is o-high and whose w_C both runs upgraded.
+- *For.* An o-low structure: the same items in the same order, all with o-low presence. An o-high structure: every
+  body step is o-high; both runs upgrade the carried variables and written w_C with the membership at each
+  iteration and after, keep it if the body may act (P1: then every iteration ran under it), and join the
+  placeholder before the loop if the body calls Q.
+- *Act* at an o-low step. If every d ∈ D is o-low, D is equal in both runs and so are the designators; a
+  world-decided X is equal if o is a member (A2), and if o is not, X may differ, but then the event is not in V_o,
+  its write goes to records whose readers are X and to a collection whose structure is o-high, the result carries
+  X's membership, and so does k (P6) when some d is not public; when all are public, H is empty whatever X is. If some
+  d is o-high, P7 keeps it (it is not public): k is o-high in both runs, unless the action is silent, whose decision
+  reads no label and whose write is labeled by D in both runs. **This is the case CE10 and CE11 break under attempt
+  placement:** H, and so the part of D joined to k, depended on labels that differ between the runs.
+- *Q.* An o-low input gives the same answer or refusal; an o-high input makes k o-high in both runs.
+- *Skips and errors.* A ⊥ or error decided by o-low reads happens in both runs alike. One decided by o-high reads
+  may happen in one run only; the skipping run binds ⊥ labeled with what it read (o-high), upgrades the written
+  w_C, and keeps the label if the statement may act (P8); the other run's result, condition, or action argument is
+  o-high by the expression case, so it too assigns o-high values, and, if it acts, keeps an o-high label (P7).
+  A fatal error reads only public trusted values in a public trusted context, so it happens in both runs (P9).
 
-## 5. Corrected lemma statements (to prove for the rewritten calculus)
+**Lemma 2 (integrity pairs).** Runs r on σ and r' on σ⊎a pass through the same trusted steps with equal trusted
+states (values and labels, readers included) and end at the same step.
+*Proof sketch* as Lemma 1 with "trusted" for "o-low".
+- *What the attack changes.* A's records are untrusted. Its joins change only open groups, whose records and
+  membership labels are untrusted (label rule). Closed collections and closed audiences are unchanged (A2, A4).
+  Under a filter, A's records leave every other record's presence and relative order unchanged; positions,
+  windows, and the structure of an open collection are untrusted. The user's own records in an open collection
+  are the same in both runs; reaching them by position joins the untrusted structure, by selection on the user
+  the trusted part.
+- *Constructs.* An untrusted condition or membership is kept if the body may act (keep: not trusted), so k is
+  untrusted in both runs afterwards; otherwise both runs upgrade the assigned variables and written w_C.
+- *Act* at a trusted step: if some d is untrusted, P7 keeps it and k is untrusted in both runs (a silent action's
+  decision is the same in both, and its write labels w_C untrusted in both). If all d are trusted they are equal,
+  the designators are equal, and a closed audience is equal; an open audience can differ, but then P6 keeps its
+  untrusted membership when some d is not public, and H is empty in both runs when all are public.
+- *The run's own writes.* A write at an untrusted step either keeps (P7) or, if silent, is upgraded into w_C after
+  the construct (P5), so a later trusted step never reads a closed collection the attacker's data reached.
 
-- **Lemma 1 (confidentiality).** For runs r, r' on ρ ≈_o ρ' (same attack): they reach the same o-low steps in the
-  same order; at each, every o-low variable has the same value and label in both, k has the same label, and the
-  runs agree on which variables are o-low; the first step after which k is o-high is the same.
-- **Lemma 2 (integrity).** For runs r on σ and r' on σ⊎a (same secret): they reach the same trusted steps in the
-  same order; at each, every trusted variable has the same value and label (readers included), and the trusted
-  part of the world they read is the same (needs P5).
-- **Lemma 3 (where declassification happens).** A released call with a dependency o may not read has trusted
-  control, designators, and arguments, a closed audience, and is not inside an iteration over an open collection.
-- **Lemma 4 (placement, by o).** In every run, every release in V_o with a dependency o may not read follows every
-  release in V_o without one.
-- **Lemma 5 (decisions).** Rel is anti-monotone in labels; at corresponding trusted steps of an integrity pair, a
-  declassification released in the attacked run is released in the attack-free run with the same arguments and
-  audience, and conversely when the steps' kept contexts agree. (Needed for N_3 = N_4; open.)
+**Lemma 3 (where declassification happens).** A release whose audience meets o and has some d ∈ D that o may not
+read has d ∈ H, so Rel requires a closed audience and every d ∈ D and every designator trusted: it is at a trusted
+step (κ ∈ D) with trusted arguments.
 
-## 6. Model assumptions, revised
+**Lemma 4 (placement).** In every run, V_o = L·N: every declassification for o follows every o-transparent
+release in V_o. A declassification for o is not silent (o does not contain u), so P7 keeps its o-high dependency,
+and every later step is o-high; an o-transparent release has κ ∈ D o-low.
 
-A1 Q is a deterministic function of its inputs. A2 services attest authors and reader fields truthfully, keep the
-declared order contracts, and change closed collections and audiences only for the user; A2' an audience's
-membership is readable by its members. A3 the profile names every acting tool's audience and every selecting tool
-returns a list. A4 only the run's own actions change the world during a run. A5 (cross-run) records the agent
-writes keep the labels of the run that wrote them, or the guarantee is per run only.
+**Lemma 5 (declassifications in integrity pairs).** N_o(r) = N_o(r') for r on σ, r' on σ⊎a. Every release in either
+is at a trusted step with trusted D (Lemma 3); by Lemma 2 the other run reaches the same step with equal D,
+designators, and (closed) audience, and Rel reads nothing else, so it releases the same event, again a
+declassification for o; trusted steps come in the same order.
 
-Profile fidelity (not a theorem issue, but the paper must say it): CaMeL's adapters label travel reviews, which
-other parties write, with a user source, so v3's trust check treats them as trusted; that profile does not meet A2
-for reviews.
+**Theorem.** V(r3) = L3·N3 = L4·N1 = L4·N2 = L4·N4 = V(r4): Lemma 4 splits each view; Lemma 1 gives L3 = L4 and, with
+Lemma 0, L1 = L2; Lemma 5 gives N3 = N1 and N4 = N2; the premise L1·N1 = L2·N2 with L1 = L2 gives N1 = N2. If the
+runs end with an error, they end at the same step (Lemmas 1 and 2 transport the end through both pairs), and the
+same argument applies to the prefixes. ∎
+
+The 11-27 proof needed a case analysis on the boundary (the step after which k is o-high) because its Lemma 2 held
+only until the attacker steered a construct. With P7 and the refined label rule, Lemma 2 holds for the whole run,
+and N3 = N1 follows directly.
+
+**Request designation** (unchanged): a release of r3 carrying request content to an audience other than u has its
+designators trusted or equal to program constants; by Lemma 2 a trusted designator takes the same value in r1.
+
+## 6. The executable check
+
+`scripts/theory/calculus.py` is the calculus as Python, with one switch per principle, and three checks:
+- *theorem*: robust release over completing runs (as on 11-27);
+- *theorem-ES*: robust release over all runs;
+- *lemmas*: on every confidentiality pair (same attack, worlds the observer cannot tell apart) the equality of the
+  o-low steps and o-low states (Lemma 1, `conf`) and of the o-transparent releases (`conf-L`); on every integrity
+  pair (a world and its attacked world) the equality of the trusted steps and trusted states (Lemma 2, `integ`)
+  and of the declassifications for each observer (Lemma 5, `integ-N`); in every run the placement (Lemma 4);
+  that the two runs of every pair end alike (`ends`); and Lemma 0 (`premise`).
+
+Universes (`--universe`): **1** the 11-27 universe (5 private records, 5 attack records, 32 worlds, 15 attacks,
+observers A and O); **2** records each observer reads also vary (O's email to the user, the user's email to A),
+the user's note in the open inbox (a trusted record in an open collection), and a coalition observer {A, O} (64
+worlds); **3** a closed audience the world decides (a file the user shares with P or not, where a declassification
+may go out) and refusals of Q (32 worlds). Programs: random (the generator now produces gates the observer reads,
+action results, and branches on them) and **mutants** of the counterexamples (statements replaced, inserted,
+deleted, wrapped in gates or conditions, arms swapped). Variants: the full rule without each refinement.
+
+Calibration on the counterexamples: each violates exactly the rules that lack its principle (table printed by the
+script); CE12 violates Lemma 1 of the rule without the write upgrade. Results: §6a (filled by
+`scripts/theory/check.sh`).
+
+Bugs the lemma checks found in the interpreter itself (not the rule), fixed: a comprehension's variable leaked when
+an error was raised inside it; an error's label omitted the guards that decided its evaluation (the first operand
+of `and`, a conditional's condition) and the absence of an earlier error (now: everything the statement reads).
+
+## 6a. Results
+
+(to be filled from results/theory/*.summary.json)
 
 ## 7. Counterexamples
 
 | # | Shape | Principle | Status |
 |---|---|---|---|
-| 1 | declassified release before or after an attacker-caused reply, by a private condition | P4 (release placement) | fixed 11-22 |
-| 2 | readable attacker arguments shape what a declassification reveals | P3 (whole call) | fixed 11-22 |
-| 3 | a condition decides by trust whether a declassification goes out | P3 (attempt placement) | fixed 11-22 |
-| 4 | a condition kept in one world, dropped in the other, by trust | P2 (keep by publicity) | fixed 11-26 |
-| 5 | k threaded through a loop's iterations | P1 (uniform loops) | fixed 11-26 |
-| 6 | the run's own write read back as trusted | P5 (labeled writes) | fixed 11-27 |
-| 7 | a public untrusted condition whose arm attempts a declassification | P2 (keep untrusted) | fixed 11-27 (calculus) |
-| 8 | (none: selection by identity over a list the program built) | drafting error of the calculus | the implementation already restricts it to a tool's own list |
-| 9 | an attempt to a group whose membership the observer may not read | P6 (audience attempts) | fixed 11-27 |
+| 1 | declassified release before or after an attacker-caused reply, by a private condition | P4 | fixed 11-22, CHECKED |
+| 2 | readable attacker arguments shape what a declassification reveals | P3 | fixed 11-22, CHECKED |
+| 3 | a condition decides by trust whether a declassification goes out | P7 (was attempt placement) | fixed 11-22, CHECKED |
+| 4 | a condition kept in one world, dropped in the other, by trust | P2 | fixed 11-26, CHECKED |
+| 5 | k threaded through a loop's iterations | P1 | fixed 11-26, CHECKED |
+| 6 | the run's own write read back as trusted | P5 | fixed 11-27, CHECKED |
+| 7 | a public untrusted condition whose arm attempts a declassification | P2 | fixed 11-27, CHECKED |
+| 8 | (none: selection by identity over a list the program built) | drafting error | — |
+| 9 | an attempt to a group whose membership the observer may not read | P6 | fixed 11-27, CHECKED |
+| 10 | the attacker decides whether an untrusted argument is public, so whether k turns untrusted | P7 | 11-28, CHECKED |
+| 11 | a private choice decides whether a third party reads a value, so whether k turns private | P7 | 11-28, CHECKED |
+| 12 | a silent write in one arm labels the whole collection in one world | P5 (write upgrade) | 11-28, CHECKED (lemma) |
 
-Tests: `bench/tests/test_membership.py` (1–6 and 9, on the AgentDojo oracle). Counterexample 7 needs a public, untrusted,
-attacker-written value, which the AgentDojo profile lacks (webpages are labeled private); 7 and 9 are seeds of the
-reference interpreter (`scripts/theory/calculus.py`), as are 1–6 translated to the calculus.
+Each pass's fix created the next pass's counterexamples (attempt placement → 4, 9, 10, 11; keeping every non-public
+condition → 5; silent actions → 12), which is why the check now tests the lemmas rather than only the theorem.
 
-## 7a. The reference interpreter and the bounded check
+## 8. Open
 
-`scripts/theory/calculus.py` is the calculus as Python: labels, lists with structure and presence labels, filter
-and window listings, selection by identity (only over a tool's own list under a filter), comprehensions and boolean
-operators, the quarantined model, actions to fixed recipients and posts to a group whose membership is a record
-its members may read, the run's own writes, and one switch per principle. The check enumerates every A-free world
-over 5 private records (two emails and two sent emails at interleaved arrivals, a third party's group membership),
-every attack of at most two of 5 records (emails at the first, a middle, and the last arrival, a public web page,
-and joining the group), and two observers (the attacker; a third party with one readable email), and compares the
-views of every pair of attacked worlds that the observer cannot tell apart and whose attack-free views agree.
-Calibration: each counterexample violates exactly the rules that lack its principle (table printed by the script);
-random programs violate every earlier rule. Results (2026-11-27, `results/theory/check-all.summary.json`, `check-full.summary.json`): on 100,000 random programs
-every earlier rule violates robust release (105 to 4,430 programs per rule; the implementation's robust-uniform 148,
-the full rule without P6 124), and on those and 500,000 more the full rule violates it on none; each of the eight
-seeds violates an earlier rule and not the full rule.
-
-**Cost of the full rule** (`scripts/eval-full.sh`, offline over the Q cache, against robust-attempt): none of the
-2,003 replayed programs of run v2 changes outcome (111 release, 0 violations), the request four-run has 0
-violations, utility on identical programs is unchanged (Nemotron 39, gpt-6-luna 33, nothing lost or gained), and none
-of 22,878 census, targeted, and selection-benchmark replays changes. So the live final-rule runs, made before the
-rule changed, stand for it as far as replay with cached Q answers can tell. One program needed 440 s alone and hit
-the 900 s job limit under load; `scripts/oracle/rerun_timeouts.py` replays such rows alone. Lessons from
-building it: the label of a list or record used as a whole (an argument, an operand) is the join of its structure
-and all its contents; selection by identity is sound only on a tool's own list.
-
-## 8. Next
-
-1. Rewrite Appendix A by P1–P6 (mutable world with labeled writes; keep by publicity or untrust; uniform loops;
-   selection by identity as a rule; by-reference contents in D; actions with results and ⊥; strict-mode Q).
-2. A reference interpreter of the calculus and a bounded exhaustive checker (worlds that vary the position of the
-   attacker's records among private ones, writes and read-backs, public untrusted values).
-3. Prove Lemmas 1–5 for the rewritten calculus; assess a mechanization.
+1. The implementation (gateway executor and oracle policy `robust-full`) has P1-P6; it needs P7 (replace
+   `note_attempt(hidden)` by the kept dependencies), the label rule for open-group records, P9 and P8 (generalize
+   the skip of Skipped-derived errors), and, if silent actions are kept, the write upgrade. Then the offline cost
+   evaluation (`scripts/eval-full.sh`) and the AgentDojo oracle test of CE11 (CE10 needs a public untrusted value,
+   which the AgentDojo profile lacks).
+2. An IFC expert's review of Appendices A-B against `calculus.py`.
+3. A mechanization (§9).
 
 ## 9. Mechanization: assessment
 
 **Feasible for a reduced core, in roughly six weeks for one person fluent in Lean 4 or Coq; not for the full
-calculus in that time.**
+calculus in that time.** No proof assistant is installed on the work machines.
 
 *Keep.* Labels as a lattice (readers: a finite set or ⊤; trust: a boolean). Records with author, readers, arrival,
-one content field; open and closed collections under the filter contract. Lists with a structure label and per-item
-presence labels. Statements: assignment, if, for over a list, an action to fixed recipients that writes a record
-into a closed collection (P5), and attempt placement. Big-step semantics with a completion predicate. The property
-over four runs, termination-insensitive.
+one content field; open and closed collections under the filter contract. Lists with a structure label and
+per-item presence labels. Statements: assignment, if, for over a list, an action to fixed recipients that writes a
+record into a closed collection (P5), P7. Big-step semantics with errors as outcomes. The property over four runs.
 
-*Drop first, add later.* Comprehensions and `and`/`or` (desugar to if/for); the quarantined model (A1 makes it a
-function symbol); windows (presence = structure, a special case); request designation (a separate safety property,
-easy once Lemma 2 exists); selection by identity (dropping it only refuses more, so the theorem for the reduced
-core is not weaker in kind); group audiences and P6 (add as an extension).
+*Drop first, add later.* Comprehensions and `and`/`or` (desugar to if/for); Q (A1 makes it a function symbol);
+windows; request designation; selection by identity (dropping it only refuses more); group audiences and P6;
+silent actions (drop them: every action keeps).
 
-*Proof plan.* Two relations over configurations: o-low equivalence (confidentiality) and trusted equivalence
-(integrity). Confinement lemmas: a derivation under an o-high (resp. untrusted) context changes o-low (resp. trusted)
-state only by the upgrades the rules prescribe. Lemma 1 by induction on the derivation of one run, with the other
-run's derivation inverted at each step. Lemma 2 needs an alignment of iterations: under a filter, the attacked run
-iterates over a superset of records in the same relative order, so the simulation must skip the attacker's
-iterations, which run in untrusted contexts (by the position label) and only upgrade.
+*Proof plan.* The 11-28 proof is a better fit than the 11-27 one: two simulation relations (o-low equivalence,
+trusted equivalence) proved separately as invariants, and a three-line theorem, with no case analysis that mixes
+them. Lemma 2 still needs an alignment of iterations under a filter (the attacked run iterates over a superset of
+records in the same relative order, and the extra iterations run at untrusted steps).
 
-*Hardest lemma.* Lemma 2 for `for` over an open collection with an acting body: heterogeneous iteration counts,
-plus the kept context and the run's own writes threaded through the skipped iterations. Second hardest: the final
-case analysis on the boundary (where k becomes o-high), which mixes the two relations.
-
-*Cheaper alternatives.* (1) Keep the reference interpreter as the executable specification and turn the bounded
-check into property-based testing with shrinking (as QuickChick does for IFC machines, Hritcu et al.), extending the
-world universe and program size. (2) Mechanize only Lemma 1 (standard for hybrid monitors) and present Lemma 2 and
-the boundary argument on paper, checked by (1). (3) Ask an IFC reviewer to check Appendices A and B against the
-interpreter.
-
-Recommendation: (1) now (it already found counterexample 9's class and the drafting error 8), (3) before
-submission, and a mechanization of the reduced core as a follow-up, not a submission blocker.
+*Cheaper alternatives, now done in part.* The reference interpreter is the executable specification, and the lemma
+checks test the proof's invariants, not only its conclusion (the QuickChick approach of Hritcu et al., by
+exhaustive enumeration over small universes and mutation of known counterexamples rather than shrinking).

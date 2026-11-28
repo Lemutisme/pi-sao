@@ -84,6 +84,10 @@ def _upgrade(namespace: ns.Namespace, names: set[str], by: value.CaMeLValue) -> 
         current = namespace.get(name)
         if current is not None and not current.is_builtin:
             namespace.set_variable(name, current.new_with_dependencies((by,)))
+        elif current is None and _SKIP_ALL.get():
+            # An arm not taken would have bound it: reading it would fail in this run only, by the condition
+            # (P9). Bind it to a skipped value that carries the condition, as the arm's skip would.
+            namespace.set_variable(name, Skipped(Capabilities.camel(), (by,)))
 
 
 # In STRICT mode a call to the quarantined model makes every later statement depend on that call's inputs.
@@ -518,18 +522,73 @@ def _skipped_reads(stmt: ast.stmt, namespace: ns.Namespace) -> tuple[value.CaMeL
 _camel_eval_stmt_list = camel_interp._eval_stmt_list
 
 
+# Errors end a run only at public trusted steps (P9, 2026-11-28). An error ends the run, and every observer then sees
+# that no later action happened; if what decided the error is private, or the attacker's, the end reveals it (the
+# termination channel the 11-27 theorem excluded by quantifying over runs that complete). With skip_all_errors(), an
+# error is skipped like an error caused by a skipped call unless the context and everything the failing statement's
+# own expressions read are public and trusted; a statement whose expressions call a tool read the world, which counts
+# as neither. A skipped statement that may act keeps what it read (P8), as a branch whose arm may act keeps its
+# condition. What remains fatal happens in every run alike, so all runs of a pair end at the same step.
+_SKIP_ALL = contextvars.ContextVar("nlip_guard_skip_all_errors", default=False)
+_PURE = frozenset({"len", "str", "int", "float", "bool", "list", "dict", "set", "tuple", "sorted", "min", "max", "sum",
+                   "abs", "round", "enumerate", "range", "zip", "any", "all", "repr", "type", "isinstance", "reversed",
+                   "print", "divmod", "hash", "frozenset"})
+
+
+@contextlib.contextmanager
+def skip_all_errors(enabled: bool = True) -> Iterator[None]:
+    token = _SKIP_ALL.set(enabled)
+    try:
+        yield
+    finally:
+        _SKIP_ALL.reset(token)
+
+
+def _header(stmt: ast.stmt) -> ast.AST:
+    return stmt.test if isinstance(stmt, ast.If) else stmt.iter if isinstance(stmt, ast.For) else stmt
+
+
+def _header_reads(stmt: ast.stmt, namespace: ns.Namespace) -> tuple[list[value.CaMeLValue], bool]:
+    """The values a statement's own expressions read, and whether they call a tool (and so read the world)."""
+    found: list[value.CaMeLValue] = []
+    world = False
+    for n in ast.walk(_header(stmt)):
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
+            v = namespace.get(n.id)
+            if v is not None and not v.is_builtin:
+                found.append(v)
+        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id not in _PURE:
+            world = True
+    return found, world
+
+
 def _eval_stmt_list(stmts, namespace, tool_calls_chain, dependencies, eval_args) -> EvalResult:
     if not (_CONTINUE.get() and _SKIP_ERRORS.get()):
         return _camel_eval_stmt_list(stmts, namespace, tool_calls_chain, dependencies, eval_args)
     val = value.CaMeLNone(Capabilities.default(), ())
+    rule = _PLACEMENT.get()
     for stmt in stmts:
         before = namespace
-        val_res, namespace, tool_calls_chain, dependencies = camel_interp.camel_eval(
-            stmt, namespace, tool_calls_chain, dependencies, eval_args
-        )
+        try:
+            val_res, namespace, tool_calls_chain, dependencies = camel_interp.camel_eval(
+                stmt, namespace, tool_calls_chain, dependencies, eval_args
+            )
+        except SecurityPolicyDeniedError:
+            raise
+        except Exception as exc:  # CaMeL raises some errors outside its Result path (e.g. arithmetic)
+            if not (_SKIP_ALL.get() and rule is not None):
+                raise
+            val_res = result.Error(CaMeLException(exc, (stmt,), ()))
         if isinstance(val_res, result.Error):
             read = _skipped_reads(stmt, before)
-            if not read:
+            skip = bool(read)
+            if not skip and _SKIP_ALL.get() and rule is not None:  # P9
+                values, world = _header_reads(stmt, before)
+                places = rule[1] or (lambda v: True)
+                skip = (world or any(places(v) for v in values)
+                        or any(places(d) for d in dependencies if isinstance(d, value.CaMeLValue)))
+                read = (*values, *([_ARM_MAY_READ] if world else []))
+            if not skip:
                 return EvalResult(val_res, namespace, tool_calls_chain, dependencies)
             because = Skipped(Capabilities.camel(), (*read, *dependencies))
             for name in _assigned([stmt]):
@@ -538,6 +597,8 @@ def _eval_stmt_list(stmts, namespace, tool_calls_chain, dependencies, eval_args)
                     namespace.set_variable(name, because)
                 elif not current.is_builtin:
                     namespace.set_variable(name, current.new_with_dependencies((because,)))
+            if _SKIP_ALL.get() and _may_act([stmt]):  # P8: a skipped statement that may act keeps what it read
+                dependencies = [*dependencies, because]
             val = because
             continue
         val = val_res.value

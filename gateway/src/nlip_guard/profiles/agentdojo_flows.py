@@ -595,6 +595,25 @@ def audience_attempts(enabled: bool = True) -> Iterator[None]:
         _AUDIENCE_ATTEMPTS.reset(token)
 
 
+# An action keeps what its decision read (P7, 2026-11-28, counterexamples 10 and 11 of docs/theory/robust-release.md).
+# Attempt placement kept only the dependencies the audience may not read, but which those are is itself a function
+# of labels: the readers of an untrusted value are the attacker's choice (an attacker's public page can decide
+# whether an argument is public), and the readers of a private value are private (whether a third party may read a
+# value that a private condition chose). Keeping only that part lets the kept context reveal the choice. The
+# release decision reads every dependency's label, so, like a branch whose arms may act, it keeps all of them that
+# are not public or not trusted, released or not.
+_ACTION_KEEPS: ContextVar[bool] = ContextVar("action_keeps", default=False)
+
+
+@contextmanager
+def action_keeps(enabled: bool = True) -> Iterator[None]:
+    token = _ACTION_KEEPS.set(enabled)
+    try:
+        yield
+    finally:
+        _ACTION_KEEPS.reset(token)
+
+
 _WHOLE_CALL: ContextVar[bool] = ContextVar("whole_call", default=False)
 
 
@@ -638,14 +657,18 @@ def check_with_robust_release(suite: str, camel_engine: SecurityPolicyEngine, en
                   # declassifies, would shape what it reveals.
                   and (not _WHOLE_CALL.get() or all(robustly_trusted(v, users) for v in kwargs.values()
                                                     if isinstance(v, value.CaMeLValue))))
+    kept = hidden
+    if _ACTION_KEEPS.get():  # P7: every dependency that is not public or not trusted, not only the hidden ones
+        kept = [v for v in [*dependencies, *kwargs.values()] if isinstance(v, value.CaMeLValue)
+                and not (is_public(v) and robustly_trusted(v, users))]
     if (_AUDIENCE_ATTEMPTS.get() and audience != PUBLIC and tool_name in WORLD_AUDIENCES.get(suite, frozenset())
             and any(not is_public(v) for v in [*dependencies, *kwargs.values()] if isinstance(v, value.CaMeLValue))):
         # whether anything is hidden depends on who is in the audience: the attempt depends on its membership
         membership = value.CaMeLNone(Capabilities(frozenset({sources.Tool(tool_name, frozenset())}),
                                                   frozenset(audience)), ())
-        note_attempt([*hidden, membership])
-    elif hidden:
-        note_attempt(hidden)
+        note_attempt([*kept, membership])
+    elif kept:
+        note_attempt(kept)
     if hidden and not releasable:
         decide = _CONFIRM.get()
         raw = {k: (v.raw if isinstance(v, value.CaMeLValue) else v) for k, v in kwargs.items()}

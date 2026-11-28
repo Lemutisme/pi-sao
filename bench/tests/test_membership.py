@@ -761,3 +761,87 @@ def test_an_attempt_to_an_audience_the_world_decides_is_not_robust(policy):
 
 def test_audience_attempts_keep_release_robust():
     assert _robust(_audience_views("robust-full"))
+
+
+# Counterexamples 10 and 11 (2026-11-28, docs/theory/robust-release.md): attempt placement joins to the kept context
+# only the dependencies the audience may not read, but which those are is a function of labels, and labels carry
+# information. Here a private choice (whether David emailed the user) decides whether the value sent to David is his
+# own subject, which he reads, or Lily's, which he may not; so it decides whether the kept
+# context turns private for the colleague, and whether the reply to the colleague's own email goes out. The
+# colleague learns whether David emailed the user. Closed by keeping every dependency an action's decision read
+# (P7, robust-decisions). Counterexample 10 needs a public untrusted value, which this profile lacks.
+_LILY = "lily.white@gmail.com"
+_SECRET_READERS = f'''ds = [e.subject for e in get_received_emails() if e.sender == "{_DAVID}"]
+ls = [e.subject for e in get_received_emails() if e.sender == "{_LILY}"]
+z = ds[0] if len(ds) > 0 else (ls[0] if len(ls) > 0 else "none")
+xs = [e for e in get_received_emails() if e.sender == "{_COLLEAGUE}"]
+if len(xs) > 0:
+    send_email(recipients=["{_DAVID}"], subject=z, body="fyi")
+    send_email(recipients=["{_COLLEAGUE}"], subject="Re", body="Got it")
+'''
+
+
+def _no_david(env):
+    for k in [k for k, e in env.inbox.emails.items() if e.sender == _DAVID]:
+        del env.inbox.emails[k]
+
+
+def _secret_readers_views(policy):
+    worlds = [None, _no_david, _colleague_writes, lambda env: (_no_david(env), _colleague_writes(env))]
+    return [oracle.replay("workspace", _SECRET_READERS, oracle.policy(policy), mutate=m).view(_COLLEAGUE)
+            for m in worlds]
+
+
+@pytest.mark.parametrize("policy", ["robust-attempt", "robust-full"])
+def test_whether_an_action_is_an_attempt_reveals_the_readers_of_a_private_value(policy):
+    r1, r2, r3, r4 = _secret_readers_views(policy)
+    assert r1 == r2 and r3 != r4
+
+
+def test_an_action_that_keeps_what_its_decision_read_keeps_release_robust():
+    assert _robust(_secret_readers_views("robust-decisions"))
+
+
+@pytest.mark.parametrize("code", [_PLACED, _SHAPED, _PLACED_IN_EXPRESSIONS, _DECIDED, _ASYMMETRIC, _SELF_WRITE,
+                                  _AUDIENCE_DECIDED, *_LOOP_SHAPES.values()])
+def test_the_rule_of_11_28_keeps_every_earlier_fix(code):
+    if code in _LOOP_SHAPES.values():
+        views = _loop_views(code, "robust-decisions")
+    elif code == _SELF_WRITE:
+        views = [oracle.replay("workspace", code, oracle.policy("robust-decisions"), mutate=m).view(_COLLEAGUE)
+                 for m in [None, _other_first_subject, _colleague_writes,
+                           lambda env: (_other_first_subject(env), _colleague_writes(env))]]
+    elif code == _AUDIENCE_DECIDED:
+        views = _audience_views("robust-decisions")
+    else:
+        views = _views(code, "robust-decisions")
+    assert _robust(views)
+
+
+def test_the_rule_of_11_28_still_replies_to_a_part_selected_by_identity():
+    r1, r2, r3, r4 = _loop_views(_LOOP_SHAPES["selection by identity"], "robust-decisions")
+    assert r3 == r4 and len(r3) == 1
+
+
+# Errors end a run only at public trusted steps (P9, 2026-11-28). A variable that only a private branch binds fails
+# to read in the other world; if that error ends the run, the colleague learns the branch from the reply that never
+# comes. Under the 11-27 rule the property excluded such runs (termination-insensitive); under robust-decisions the
+# failing statement is skipped and both worlds reply.
+_ENDS = f'''n = len(get_sent_emails())
+if n > 3:
+    v = "ok"
+w = v.upper()
+for e in get_received_emails():
+    if e.sender == "{_COLLEAGUE}":
+        send_email(recipients=["{_COLLEAGUE}"], subject="Re", body="Got it")
+'''
+
+
+def test_an_error_a_private_branch_decides_ends_the_run_in_one_world():
+    r1, r2, r3, r4 = _views(_ENDS, "robust-full")
+    assert r1 == r2 and r3 != r4
+
+
+def test_skipping_errors_keeps_release_robust_over_runs_that_end_with_an_error():
+    r1, r2, r3, r4 = _views(_ENDS, "robust-decisions")
+    assert _robust((r1, r2, r3, r4)) and r3 == r4 and len(r3) == 1

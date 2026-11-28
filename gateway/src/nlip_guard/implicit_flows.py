@@ -613,6 +613,8 @@ def _eval_stmt_list(stmts, namespace, tool_calls_chain, dependencies, eval_args)
                     namespace.set_variable(name, current.new_with_dependencies((because,)))
             if _SKIP_ALL.get() and _may_act([stmt]):  # P8: a skipped statement that may act keeps what it read
                 dependencies = [*dependencies, because]
+            if _SKIP_ALL.get() and _calls_model([stmt]):  # where it runs, Q keeps its input (strict mode)
+                dependencies = [*dependencies, _ARM_MAY_READ]
             val = because
             continue
         val = val_res.value

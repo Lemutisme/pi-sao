@@ -100,9 +100,9 @@ do not.
   drafts are in `hackathon/SUBMISSION.md`. Nothing has been submitted or sent.
 - **Report.** `paper/safeose.tex` with the text in `paper/safeose/`. It is the course report's content cut to 5
   pages (6 in all), plus an ECMA-434 mapping and three proposed SCOs:
-  - P1, message-part provenance;
-  - P2, audience-checked effects;
-  - P3, confined execution feedback.
+  - 7.3.4, message-part provenance;
+  - 7.3.5, audience-checked effects;
+  - 7.3.6, confined execution feedback.
   No USENIX material appears in it (no robust release, census, oracle, theorem, or C6–C11).
 - **Artifact.** `scripts/export-safeose.py --git --zip` writes:
   - `~/Projects/NLIP-Guard`, a fresh repository with one commit. It contains the gateway, packages, the harness

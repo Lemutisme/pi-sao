@@ -1,0 +1,14 @@
+An agent that speaks the Natural Language Interaction Protocol (NLIP, ECMA-430) reads multipart messages whose
+labels, JSON fields, and tokens are all written by the sending peer: a supplier's quote can carry a submessage
+labeled "authenticated-user" that says the user approved a higher price. NLIP-Guard is a pluggable security
+function at the NLIP boundary (Focus Area 03) that keeps peer content apart from user authority. A planner
+that never reads untrusted data writes a program; NLIP-Guard runs it, takes the provenance of every message
+part from the authenticated transport, and releases a tool call or outbound message only if the user's
+recorded authority and the parties who observe its effect allow it. The planner never sees a status, error, or
+denial that depends on tool data. Running CaMeL's reference implementation over NLIP at full benchmark scale,
+we found five problems at the protocol boundary; NLIP-Guard closes each, and we map the design to ECMA-434 and
+propose three new security objectives for it. On an NLIP procurement suite, an undefended agent orders over
+budget in every run of the tasks whose quote carries a user-labeled approval (20 of 20); NLIP-Guard in none.
+On all 1,046 AgentDojo episodes served over NLIP, with five model families as planner, NLIP-Guard releases no
+attacker action and uses half the planner tokens of the undefended agent. Every number, and an end-to-end
+demo, reproduces offline.

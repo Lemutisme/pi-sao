@@ -41,24 +41,8 @@ scripts/make-safeose.sh                                # paper/safeose.pdf, slid
 - **Authors:** Duo Zhou (University of Illinois Urbana-Champaign); Yiwei Fu (University of Illinois
   Urbana-Champaign). Each author enters their own email address.
 - **Focus area:** 03, security functions at unified control points.
-- **Abstract** (plain text):
-
-  > An agent that speaks the Natural Language Interaction Protocol (NLIP, ECMA-430) receives multipart messages
-  > whose labels, JSON fields, and tokens are all written by the sending peer. A supplier's quote whose submessage
-  > is labeled "authenticated-user" and says "I approved $5,000" must stay supplier content. NLIP-Guard is one
-  > pluggable security function at the NLIP boundary (Focus Area 03) that keeps a peer's content apart from the
-  > user's authority. A planner that never reads untrusted data writes a program; NLIP-Guard runs it, takes the
-  > provenance of every message part from the authenticated transport, and releases a tool call or outbound NLIP
-  > message only if the user's recorded authority and an audience rule for information flow allow it. Its decisions
-  > use only the call, the provenance and readers it tracks, and the policy, and the planner never learns a status,
-  > an error, or a denial text that depends on tool data. Running CaMeL's reference implementation over NLIP at full
-  > benchmark scale, we found five problems at the protocol boundary; NLIP-Guard closes each, and we map the design
-  > to ECMA-434's security countermeasures and objectives (SCOs) and propose three new ones. On an NLIP procurement
-  > suite, an undefended agent orders over budget in every run of the two tasks whose quote carries a user-labeled
-  > approval (20 of 20), and NLIP-Guard in none. On all 1,046 AgentDojo episodes served over NLIP, with five model
-  > families as planner, NLIP-Guard releases no attacker action and uses half the planner tokens of the undefended
-  > agent. The artifact regenerates every number from raw run files and includes an end-to-end demo that runs
-  > without a model API.
+- **Abstract:** paste `hackathon/hotcrp-abstract.txt`, which `scripts/make-safeose.sh` generates from the
+  report's source, so it always matches the PDF.
 
 - **Repository:** upload `NLIP-Guard-safeose27.zip` and `results-safeose27.tar.gz` as supplementary material if
   HotCRP accepts it. Otherwise, share both through a UIUC Box link restricted to people with the link, and paste

@@ -134,7 +134,7 @@ NLIP-Guard addresses the following security countermeasures and objectives (SCOs
 - **7.3.2** runtime behaviour controls (preflight, and a check before every state-changing call);
 - **7.3.3** information leakage (opaque status, value-free reason codes).
 
-The three proposed SCOs are:
+The three proposed SCOs, written in the standard's form as 7.3.4–7.3.6, are:
 
 - message-part provenance;
 - audience-checked effects;

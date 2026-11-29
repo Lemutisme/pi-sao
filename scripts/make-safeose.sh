@@ -44,6 +44,7 @@ def wrap(text, width):  # slides cannot scroll: fold long lines, continuations i
 Path("paper/safeose/demo-reply.txt").write_text(wrap(reply, 84))
 Path("paper/safeose/demo-b4.txt").write_text(wrap(b4, 100))
 EOF
+.venv/bin/python hackathon/hotcrp_abstract.py
 (cd paper && latexmk -pdf -interaction=nonstopmode -quiet safeose.tex >/dev/null) || { echo "safeose.tex failed" >&2; exit 1; }
 (cd paper && latexmk -pdf -interaction=nonstopmode -quiet safeose-slides.tex >/dev/null) || { echo "safeose-slides.tex failed" >&2; exit 1; }
 grep -E "^! |undefined" paper/safeose.log paper/safeose-slides.log | sort -u | head -5 || true

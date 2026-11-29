@@ -1,0 +1,12 @@
+NLIP-Guard
+Copyright 2026 Duo Zhou and Yiwei Fu
+
+This product is licensed under the Apache License, Version 2.0 (LICENSE).
+
+This product includes software developed at Google LLC:
+  CaMeL reference implementation (https://github.com/google-research/camel-prompt-injection),
+  commit f083b6b396399d3b3c7f2ddaf613a5945eaf32d8, vendored unmodified in third_party/camel/
+  under the Apache License, Version 2.0 (third_party/camel/LICENSE). third_party/camel/pyproject.toml is ours.
+
+Dependencies that are not part of this repository and keep their own licenses include AgentDojo (MIT), the NLIP
+Python SDK (nlip_sdk), and the Pi coding-agent SDK.

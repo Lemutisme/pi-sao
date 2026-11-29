@@ -91,6 +91,46 @@ do not.
 
 ## 3. Results added to the paper
 
+### 3.00000000000000 2026-11-29: SafeOSE '27 hackathon materials (Track 3)
+
+- **Venue.** NDSS SafeOSE '27 Open-Source AI Security Hackathon, Focus Area 03 (security functions at unified
+  control points). The deadline moved to Dec 4, 2026 AoE; the course deadline was Nov 30 AoE. The rules: ACM
+  double-column, single-blind with names, a body of at most 5 pages plus 2 pages of references and appendix; an
+  open-source repository; a 3–5 minute video recorded by the authors. Checklist, HotCRP form text, and message
+  drafts are in `hackathon/SUBMISSION.md`. Nothing has been submitted or sent.
+- **Report.** `paper/safeose.tex` with the text in `paper/safeose/`. It is the course report's content cut to 5
+  pages (6 in all), plus an ECMA-434 mapping and three proposed SCOs:
+  - P1, message-part provenance;
+  - P2, audience-checked effects;
+  - P3, confined execution feedback.
+  No USENIX material appears in it (no robust release, census, oracle, theorem, or C6–C11).
+- **Artifact.** `scripts/export-safeose.py --git --zip` writes:
+  - `~/Projects/NLIP-Guard`, a fresh repository with one commit. It contains the gateway, packages, the harness
+    without the USENIX tools, the demo, `report/`, and ECMA-434's `SECURITY.md` and `ETHICS.md`.
+  - `NLIP-Guard-safeose27.zip`.
+  - `results-safeose27.tar.gz`: the 235 raw files the number scripts open, found with an audit hook.
+
+  It then:
+  - regenerates the numbers inside the export (89 tests; the implementation table counts the exported code);
+  - checks the page budget;
+  - scans for secrets;
+  - runs the tests and the demo.
+
+  The submission PDF is `~/Projects/NLIP-Guard/report/safeose.pdf`, not `paper/safeose.pdf` (which keeps the
+  course report's implementation numbers).
+- **Demo.** `hackathon/demo/demo.py` runs offline. It uses the real gateway, the environment service, a
+  deterministic Q, and the scripted planner, and runs the forged-approval task (`budget_exceeded`; the
+  user-labeled part arrives as `supplier:acme/...#1`), then all eight procurement tasks under B3 and B4.
+- **Slides and video.** `paper/safeose-slides.tex` (10 slides; its demo excerpts come from a live run) and
+  `hackathon/video-script.md`, both built by `scripts/make-safeose.sh`. The slides describe the five seams
+  without CaMeL's specific flaws, because the class presentation is semi-public.
+- **Open, for the authors:**
+  - the repository name and release date (`paper/safeose/artifact.tex`; currently `Lemutisme/NLIP-Guard`,
+    2027-02-12, the end of the CaMeL embargo);
+  - whether HotCRP accepts supplementary files (the organizers question is drafted);
+  - before going public, whether to strip the release-rule comments that cite the USENIX counterexamples while
+    USENIX is in review.
+
 ### 3.0000000000000 2026-11-28: label channels; the 11-28 rule; errors; the proof as checked invariants
 
 - **The 11-27 rule is not robust.** Two counterexamples found by hand while writing the proof by the observer:

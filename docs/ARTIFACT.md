@@ -5,7 +5,8 @@ and quarantined-worker packages, the measurement tools (the paired-replay oracle
 benchmark, the disclosure suite), the raw results of every run in the paper, the cache of the quarantined
 model's answers, and the scripts that generate every number, table, and figure from those files.
 
-Everything except the live runs reproduces offline, without an API key.
+After installing dependencies, the paper's tables and figure inputs regenerate offline from the recorded results.
+Some new model queries in the policy comparisons have no recorded answer. The coverage counts report those rows.
 
 ## Layout
 
@@ -18,18 +19,29 @@ Everything except the live runs reproduces offline, without an API key.
 | `code/scripts/` | Run scripts for the full runs, the record attack, and the selection benchmark (`run-*.sh`); analysis scripts (`oracle/`). |
 | `code/paper-usenix/figures/` | `make_ni.py` and `make_data.py`, which generate the paper's macros and tables. |
 | `results/` | Raw rows of every run (JSONL), the oracle and census outputs (`results/ni/`), and the quarantined-model cache (`results/ni/qcache/`). |
+| `results/theory/` | Six summaries of the bounded checks used by the paper. |
+| `code/scripts/theory/ReleaseFacts.v` | Coq proofs for stable filters, observable traces and fatal source sites, including a read-only branching fragment. Rechecking instructions are in `code/docs/theory/proof.md`, section 9. |
 
 ## Setup
 
-Python 3.14 with the packages in `code/pyproject.toml` (uv or pip), and Node 22 for the TypeScript packages
-(live runs only).
+From the unpacked artifact root, install the three local Python packages using Python 3.14.
+
+```bash
+cd code
+python3.14 -m venv .venv
+.venv/bin/python -m pip install -e 'third_party/camel[agentdojo]' -e 'gateway[dev]' -e 'bench[dev]'
+```
+
+The TypeScript packages used in live runs require Node 22.19 or newer.
 
 ## Reproducing the paper's numbers (offline)
 
-From `code/`, with `results/` linked or copied next to it:
+Run these commands in `code/`. The export includes a relative link from `code/results` to the bundled data.
 
 ```bash
 scripts/make-paper-numbers.sh --no-pdf   # every macro and table from the raw results
+(cd paper-usenix && sha256sum --check ../../figure-inputs.sha256)
+python3 scripts/replay_coverage.py       # matched, missing and unpaired policy outcomes by suite
 PYTHONPATH=gateway/src:bench/src .venv/bin/python -m pytest -q bench/tests gateway/tests   # the regression tests
 ```
 

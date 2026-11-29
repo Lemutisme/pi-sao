@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Regenerate every number and table of the SAO course report (paper/, a clone of Lemutisme/-CS598SAO-Project: the
-# NLIP-Guard report, separate from the USENIX paper) and compile it.
+# Regenerate every number and table of the NLIP-Guard course report (paper/) and compile it.
 #   scripts/make-sao-numbers.sh [--no-pdf]
 set -euo pipefail
 cd "$(dirname "$0")/.."

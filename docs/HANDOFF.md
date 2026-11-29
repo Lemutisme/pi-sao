@@ -9,6 +9,14 @@ research log is `docs/research-directions.md` (sections 1–15); the design is i
 
 ## 1. Where everything is
 
+**2026-11-29 update.** The current USENIX sources are the independent `paper-usenix/` checkout (§3, entry for
+11-24). The release rules in the main live runs and the 11-28 offline rule have different evidence.
+The coverage audit in `docs/theory/robust-release.md`, §6b, identifies the missing baseline and bounds what
+the cache can establish. The checked Coq statements, their premises and their relation to error handling
+are in `docs/theory/proof.md`, §9. The next theory task extends the induction to short-circuit expressions
+whose operators can fail. It must preserve the first fatal site and account for the guard's influence.
+Independent IFC review of the full argument remains open.
+
 | What | Location | State |
 |---|---|---|
 | Code | `github.com/Lemutisme/pi-sao` (private) | Branch `ni-oracle` holds all current work (this commit). `main` stops at the v2 design notes (`f2490a4`) and has not been merged. |

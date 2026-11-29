@@ -4,7 +4,7 @@ Status: working note; the detailed proof is docs/theory/proof.md. 2026-11-26 fir
 counterexamples to the 11-27 rule (10, 11), a new principle that replaces attempt placement (an action keeps what
 its decision read), errors that end a run only at public trusted steps (so the theorem needs no completion
 premise), a refined label rule (trust needs a reader set the user decides), a proof whose lemmas are stated as
-invariants, and a checker that tests the lemmas themselves on every pair of runs. Findings are marked CHECKED (the
+invariants, and a checker for their observable consequences (§6). Findings are marked CHECKED (the
 reference interpreter tests them exhaustively over a bounded universe), CONFIRMED (the AgentDojo replay oracle
 reproduces them), or ARGUED.
 
@@ -29,7 +29,7 @@ joins to the kept context only *some* of an action's dependencies, chosen by the
 Why 600,000 random programs (11-27) found neither: the generator rarely produced the three ingredients together
 (a gate the observer can read, a value whose readers differ by a private choice, a third-party recipient that
 reads one of them), and the check compared only final views, which needs an observer to see the difference.
-The rewritten checker (§6) adds mutants of the known counterexamples and checks the proof's lemmas on every pair
+The rewritten checker (§6) adds mutants of the known counterexamples and checks trace properties on pairs
 of runs; it finds the 11-27 rule violating the theorem on 1-3% of programs, and its lemmas on more.
 
 ## 1. Model
@@ -245,11 +245,13 @@ designators trusted or equal to program constants; by Lemma 2 a trusted designat
 `scripts/theory/calculus.py` is the calculus as Python, with one switch per principle, and three checks:
 - *theorem*: robust release over completing runs (as on 11-27);
 - *theorem-ES*: robust release over all runs;
-- *lemmas*: on every confidentiality pair (same attack, worlds the observer cannot tell apart) the equality of the
-  o-low steps and o-low states (Lemma 1, `conf`) and of the o-transparent releases (`conf-L`); on every integrity
-  pair (a world and its attacked world) the equality of the trusted steps and trusted states (Lemma 2, `integ`)
-  and of the declassifications for each observer (Lemma 5, `integ-N`); in every run the placement (Lemma 4);
-  that the two runs of every pair end alike (`ends`); and Lemma 0 (`premise`).
+- *lemmas*: for completing runs the checker compares the low steps, projected state and transparent releases
+  within each confidentiality class (`conf`, `conf-L`), trusted steps and declassifications in integrity pairs
+  (`integ`, `integ-N`), and placement. It checks the premise on completing members of a confidentiality class.
+  The trace includes the projected write labels as well as program variables. Across *all* runs, `ends`
+  compares the boolean outcome and `theorem-ES` compares visible event prefixes. Neither records the location
+  of a fatal error. Equal failure locations and the intermediate invariants on failing runs remain obligations
+  of the written proof.
 
 Universes (`--universe`): **1** the 11-27 universe (5 private records, 5 attack records, 32 worlds, 15 attacks,
 observers A and O); **2** records each observer reads also vary (O's email to the user, the user's email to A),
@@ -275,7 +277,7 @@ build the 11-27 rule's counterexamples.
 
 Lemma checks, random programs and mutants of the counterexamples (`lemmas-u{1,2,3}`), programs violating each fact:
 
-| Rule | universe | programs | theorem | over all runs | Lemma 1 | Lemma 2 | N in integrity pairs | ends alike |
+| Rule | universe | programs | theorem | over all runs | Lemma 1 trace | Lemma 2 trace | N in integrity pairs | status differs |
 |---|---|---|---|---|---|---|---|---|
 | 11-27 | 1 | 100,000 | 869 | 2,017 | 1,124 | 1,011 | 385 | 29,437 |
 | 11-27 | 2 | 50,000 | 428 | 984 | 536 | 515 | 216 | 15,253 |
@@ -314,7 +316,28 @@ theorem over all runs on 3,655 and 600, and Lemma 2 on 452.
   the clean world (an error ended them), and in one the attacked world now completes with the user's own file shaped
   by the attacker's record instead of ending with an error (the task fails either way; outside robust release, which
   protects what other observers learn). 1,327 replays the earlier rule could judge now ask Q what the offline cache
-  lacks (runs the attacked worlds' errors used to end now continue), so they need live answers, paused with the API.
+  lacks (runs the attacked worlds' errors used to end now continue), so their new outcomes remain unknown.
+
+### Coverage audit (2026-11-29)
+
+`python scripts/replay_coverage.py` joins the two policy outputs by shard, corpus, suite, task and program ID.
+The outcome compared is the pair of indicators `steered` and `changed`. Both policies must have an outcome for
+a disagreement to be observed. Counts across shards measure replay rows. The same program can appear in more than
+one choice of worlds.
+
+| Suite | Both known | Old only | New only | Neither known | Row without counterpart | Possible disagreement among old-known matched rows |
+|---|---:|---:|---:|---:|---:|---:|
+| Banking | 3,446 | 63 | 0 | 300 | 358 | 0–1.80% |
+| Slack | 2,809 | 170 | 1 | 31 | 277 | 0–5.71% |
+| Travel | 3,027 | 628 | 0 | 0 | 429 | 0–17.18% |
+| Workspace | 12,270 | 466 | 6 | 968 | 1,329 | 0–3.66% |
+| Total | 21,552 | 1,327 | 7 | 1,299 | 2,393 | 0–5.80% |
+
+All 21,552 comparable rows agree. Among the 22,879 matched rows previously decidable, the count of
+disagreements can range from 0 to 1,327 with the unresolved rows left unconstrained. This is a missing-data
+bound on a finite cohort. It makes no sampling or random-missingness assumption. The 1,327 rows span 750
+distinct (corpus, suite, task, program ID) keys. All 2,393 unpaired rows come from the targeted Mistral shard,
+which has decisions results and no archived request-policy counterpart. These rows lie outside the bound.
 
 ## 7. Counterexamples
 
@@ -350,12 +373,14 @@ expressions and boolean operators were already placed; in comprehensions they we
    rule (`bench/tests/test_membership.py`). CE10 needs a public untrusted value, which the AgentDojo profile lacks.
    Offline cost: `scripts/eval-decisions.sh` (§6b).
 2. An IFC expert's review of Appendices A-B against `calculus.py`.
-3. A mechanization (§9).
+3. Extend the machine-checked `branching_error_site` fragment with expressions that read multiple inputs.
+   Derive the error's label from all evaluated inputs, including a short-circuit guard. Then connect this
+   expression result to `aligned_failure_site` for confidentiality and integrity pairs (proof note §9).
 
 ## 9. Mechanization: assessment
 
 **Feasible for a reduced core, in roughly six weeks for one person fluent in Lean 4 or Coq; not for the full
-calculus in that time.** No proof assistant is installed on the work machines.
+calculus in that time.** Four preliminary results were kernel-checked with Coq 8.20.1 on 11-29 (proof note §9).
 
 *Keep.* Labels as a lattice (readers: a finite set or ⊤; trust: a boolean). Records with author, readers, arrival,
 one content field; open and closed collections under the filter contract. Lists with a structure label and

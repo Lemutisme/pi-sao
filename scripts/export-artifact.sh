@@ -12,10 +12,13 @@ git ls-files | grep -v -E '^(docs/(HANDOFF\.md|disclosure)|docs/disclosure-camel
   | rsync -a --files-from=- . "$OUT/code"
 mkdir -p "$OUT/code/paper-usenix/figures" && cp "$PAPER"/figures/make_ni.py "$PAPER"/figures/make_data.py "$OUT/code/paper-usenix/figures/"
 cp docs/ARTIFACT.md "$OUT/README.md"
+(cd "$PAPER" && LC_ALL=C sha256sum figures/*.tex figures/data/*.dat) > "$OUT/figure-inputs.sha256"
 # The result directories the paper reads (no stale, smoke, or debug runs).
 for d in results/agentdojo-full-* results/agentdojo-record-* results/agentdojo-banking-filter-* results/selbench-* results/ni; do
   [ -e "$d" ] && rsync -a --exclude 'stale-*' "$d" "$OUT/results/"
 done
+mkdir -p "$OUT/results/theory"
+cp results/theory/{check-all.summary,lemmas-u{1,2,3}.summary,exhaustive-three,exhaustive-pairs}.json "$OUT/results/theory/"
 rm -rf "$OUT"/results/agentdojo-full-v1-aborted
 .venv/bin/python - "$OUT" <<'PY'
 import pathlib, sys
@@ -43,5 +46,6 @@ if grep -rIl -i -E "lemutisme|duo zhou|clausechow|uiuc|illinois|ncsa|/home/duo|y
   echo "identifying strings remain in:"; head -n 20 /tmp/artifact-leaks.txt; exit 1
 fi
 grep -a -rl -i -E "lemutisme|clausechow|/home/duo" "$OUT" >/tmp/artifact-leaks-bin.txt && { echo "in binary files:"; head /tmp/artifact-leaks-bin.txt; exit 1; }
+ln -s ../results "$OUT/code/results"
 du -sh "$OUT" "$OUT/code" "$OUT/results"
 echo "exported to $OUT (nothing uploaded)"

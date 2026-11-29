@@ -12,12 +12,14 @@ two records, for two observers (the attacker itself and a third party), and repo
 over runs that complete. Earlier rules are configurations with switches off, so the check is calibrated by the
 counterexamples it should find.
 
-With --lemmas it also checks, on every pair of runs, the three facts the proof combines (Appendix B):
-  placement   in every run, V_o is its o-transparent releases followed by its declassifications for o (Lemma 4);
+With --lemmas it checks the following trace properties on completing runs (Appendix B):
+  placement   V_o is its o-transparent releases followed by its declassifications for o (Lemma 4);
   conf        two runs under the same attack on worlds o cannot tell apart reach the same o-low steps with the same
               o-low state, labels included, and the same o-transparent releases (Lemma 1);
   integ       a run and its attacked run reach the same trusted steps with the same trusted state, labels included,
               and the same declassifications for every observer (Lemma 2).
+Across all runs it checks the implication for visible event prefixes and compares boolean completion statuses.
+The written proof also considers the program point of a fatal error.
 The theorem follows from the three in a few lines, so a violation of robust release violates one of them; the
 converse fails, which makes the lemma checks the more sensitive test of the proof.
 

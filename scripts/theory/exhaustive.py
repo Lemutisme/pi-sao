@@ -16,7 +16,8 @@ enumerates every program of those shapes over a fixed vocabulary that contains e
               statement; a loop over the inbox, the sent folder, or the web, or a selection of the attacker's
               emails, over one statement on the element
 
-and checks the theorem (over all runs) and every lemma for each rule on each program, in universe 1 or 2.
+and applies calculus.lemmas to each program in the selected universe: event prefixes and completion status over
+all runs, and projected states, releases and placement on completing runs.
 
     python scripts/theory/exhaustive.py --family three --jobs 48 --out results/theory/exhaustive-three.json
 """

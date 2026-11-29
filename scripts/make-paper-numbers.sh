@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Regenerate every number, table, and figure input of the USENIX Security '27 paper (paper-usenix/, a clone of
-# Lemutisme/USENIXSec27-ReleaseGuard) from the raw result files, compile it, and check its 13-page body. The SAO
+# Regenerate every number, table, and figure input of the USENIX Security '27 paper (paper-usenix/)
+# from the raw result files, compile it, and check its 13-page body. The SAO
 # course report (paper/) is a separate paper with its own script, scripts/make-sao-numbers.sh.
 #   scripts/make-paper-numbers.sh [--no-pdf]
 set -euo pipefail

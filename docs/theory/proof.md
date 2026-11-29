@@ -1,9 +1,10 @@
 # Robust release: the long-form proof
 
 Status: 2026-11-28. The detailed proof behind Appendix B of the USENIX paper, for the rule of Appendix A as revised
-on 11-28 (docs/theory/robust-release.md §3: P1-P9, every action keeping, the label rule for open groups). Every
-lemma below is also checked, as an invariant over every pair of runs, by `scripts/theory/calculus.py --lemmas` and
-`scripts/theory/exhaustive.py` (fact names in brackets). Where the argument is a routine induction the case is
+on 11-28 (docs/theory/robust-release.md §3: P1-P9, every action keeping, the label rule for open groups).
+Bracketed names refer to bounded checks of consequences of the lemmas. Section 6 of the theory note gives their
+domains, including the difference between equal completion status and equal failure locations.
+Where the argument is a routine induction the case is
 stated, not belabored; the cases that past drafts got wrong are written out.
 
 ## 1. Definitions
@@ -240,3 +241,34 @@ for the prefixes. ∎
 Timing, resource exhaustion (job limits, step budgets), and the planner's choice of program (the program is taken as
 the user's statement). Cross-run persistence of the agent's writes (A5). Profiles that do not meet A2 (travel
 reviews). The implementation, which the oracle tests against the rule.
+
+## 9. Machine-checked steps (2026-11-29)
+
+`scripts/theory/ReleaseFacts.v` checks the following proof steps in Coq 8.20.1.
+`trusted_filter_alignment` proves that insertion of untrusted rows into a stable listing preserves the exact
+sequence of trusted matches, including duplicates. It assumes that old rows retain their order and that the
+matching and trust predicates on each old row are unchanged. Applying this to a service still requires the
+filter and label contracts. A newest-*n* window has a different contract.
+
+`aligned_failure_site` proves that two traces have the same first fatal site (or both have none) if their ordered
+projections of potentially fatal decisions agree. Each projected step includes its site and the public, trusted
+inputs sufficient for a common fatality predicate. Each unprojected step must be nonfatal. The site type is a
+parameter. The proof permits different numbers of unprojected steps. Connecting this result to P9 requires
+deriving certification and equality of the decision projections from the evaluator, including expression failures.
+
+`branching_error_site` proves the site equality directly for a read-only fragment of P9. Its syntax permits
+arbitrary nesting of checks, sequences and conditionals. Each check or guard reads one immutable boolean input
+which may be missing. Labels are fixed. An error at a public, trusted step with a public, trusted input ends
+the run at that site. A sensitive error skips the statement. For any two worlds agreeing on public, trusted
+inputs, including their absence, execution returns the same first fatal source site or completes in both.
+The induction proves that every statement completes under a sensitive control context. Writes, computed labels,
+loops, quarantined-model calls and actions still require a connection to the full evaluator.
+
+`four_view_composition` proves the final implication for arbitrary finite event lists. Given placement in all
+four runs, equality of the transparent prefixes in each confidentiality pair, and equality of the
+declassification suffixes in each integrity pair, equality of the two clean views implies equality of the two
+attacked views. The two pairs can split their views at different positions. Each premise remains an obligation
+of the operational semantics, including for runs ending in an error.
+
+For independent checking, copy the file into an empty directory and run `coqc ReleaseFacts.v` followed by
+`coqchk ReleaseFacts`. All four named theorems report `Closed under the global context` with `Print Assumptions`.

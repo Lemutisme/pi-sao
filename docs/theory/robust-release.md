@@ -373,14 +373,15 @@ expressions and boolean operators were already placed; in comprehensions they we
    rule (`bench/tests/test_membership.py`). CE10 needs a public untrusted value, which the AgentDojo profile lacks.
    Offline cost: `scripts/eval-decisions.sh` (§6b).
 2. An IFC expert's review of Appendices A-B against `calculus.py`.
-3. Extend the machine-checked `branching_error_site` fragment with expressions that read multiple inputs.
-   Derive the error's label from all evaluated inputs, including a short-circuit guard. Then connect this
-   expression result to `aligned_failure_site` for confidentiality and integrity pairs (proof note §9).
+3. Extend the read-only expression proof (proof note §9) with local assignment. Derive agreement of the
+   projected stores after both a successful right-hand side and a skipped failure, including the label of the
+   skipped binding. Use that invariant at the next expression read.
 
 ## 9. Mechanization: assessment
 
 **Feasible for a reduced core, in roughly six weeks for one person fluent in Lean 4 or Coq; not for the full
-calculus in that time.** Four preliminary results were kernel-checked with Coq 8.20.1 on 11-29 (proof note §9).
+calculus in that time.** The read-only fragment now covers multi-input expressions and error sites for both
+confidentiality and integrity pairs (Coq 8.20.1, proof note §9).
 
 *Keep.* Labels as a lattice (readers: a finite set or ⊤; trust: a boolean). Records with author, readers, arrival,
 one content field; open and closed collections under the filter contract. Lists with a structure label and

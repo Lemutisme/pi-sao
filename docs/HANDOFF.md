@@ -13,8 +13,9 @@ research log is `docs/research-directions.md` (sections 1–15); the design is i
 11-24). The release rules in the main live runs and the 11-28 offline rule have different evidence.
 The coverage audit in `docs/theory/robust-release.md`, §6b, identifies the missing baseline and bounds what
 the cache can establish. The checked Coq statements, their premises and their relation to error handling
-are in `docs/theory/proof.md`, §9. The next theory task extends the induction to short-circuit expressions
-whose operators can fail. It must preserve the first fatal site and account for the guard's influence.
+are in `docs/theory/proof.md`, §9. The expression extension proves first-fatal-site agreement under short
+circuiting and partial operators for both confidentiality and integrity pairs. Run `scripts/theory/check-proofs.sh`
+with Coq 8.20.1. Next, prove preservation of projected stores after assignment, including a skipped binding.
 Independent IFC review of the full argument remains open.
 
 | What | Location | State |

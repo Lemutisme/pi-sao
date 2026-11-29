@@ -20,7 +20,7 @@ Some new model queries in the policy comparisons have no recorded answer. The co
 | `code/paper-usenix/figures/` | `make_ni.py` and `make_data.py`, which generate the paper's macros and tables. |
 | `results/` | Raw rows of every run (JSONL), the oracle and census outputs (`results/ni/`), and the quarantined-model cache (`results/ni/qcache/`). |
 | `results/theory/` | Six summaries of the bounded checks used by the paper. |
-| `code/scripts/theory/ReleaseFacts.v` | Coq proofs for stable filters, observable traces and fatal source sites, including a read-only branching fragment. Rechecking instructions are in `code/docs/theory/proof.md`, section 9. |
+| `code/scripts/theory/` | `ReleaseFacts.v` and `ExpressionErrors.v` contain the Coq proofs for stable filters, observer traces, short-circuit expression labels and first fatal sites. Run `scripts/theory/check-proofs.sh` from `code/` with Coq 8.20.1. The statements and their scope are in `code/docs/theory/proof.md`, section 9. |
 
 ## Setup
 

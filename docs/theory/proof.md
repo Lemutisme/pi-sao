@@ -270,5 +270,38 @@ declassification suffixes in each integrity pair, equality of the two clean view
 attacked views. The two pairs can split their views at different positions. Each premise remains an obligation
 of the operational semantics, including for runs ending in an error.
 
-For independent checking, copy the file into an empty directory and run `coqc ReleaseFacts.v` followed by
-`coqchk ReleaseFacts`. All four named theorems report `Closed under the global context` with `Print Assumptions`.
+### Multi-input expressions and first fatal sites
+
+`scripts/theory/ExpressionErrors.v` extends the language of `branching_error_site`. An expression can read
+several immutable inputs, apply a deterministic partial binary operator, or select one of two expressions.
+Evaluation proceeds left to right. A missing input stops the expression immediately. An operator can also fail
+after both operands succeed. Boolean `and` and `or` are the two usual short-circuit instances of selection.
+
+- **Expression labels.** On success and failure, `exact_read_label` equates the boolean accumulated by the
+  evaluator with the conjunction of labels projected along the actual read sequence, including the guard.
+  `expression_agreement` shows that two worlds agreeing on visible cells have the same projected bit and, when
+  it is true, equal results and read sequences. A cell includes its label and optional value. Hidden cell labels
+  may differ across worlds.
+- **Full joins.** `joined_expression_agreement` folds the source labels on those reads with the label join.
+  The joined label has the same visibility in both worlds. If visible, the full labels, outcomes and reads agree.
+  The lemma requires only that visibility of a join implies visibility of both operands. Different members of
+  a coalition can read different operands, so the reverse implication would impose an extra assumption.
+- **Fatality.** `EvaluatedReads` checks the control context and the evaluated dependencies. `StatementHeader`
+  also checks all names in the statement's own expression, as the reference interpreter does for scalar inputs
+  in `Run.header_label`. In both modes a successful branch passes the guard's actual label to its chosen body.
+  A public guard can select a missing public value while an unevaluated arm names a sensitive input. The
+  evaluated-read rule then stops at this statement. The header rule skips the error and can stop at a later site.
+  `BoundaryExamples.header_changes_first_site` computes both outcomes on the same program.
+- **Paired executions.** For each rule separately, `trace_certified` and `projected_decisions_agree` discharge
+  the premises of `aligned_failure_site` from the evaluator. `confidentiality_failure_site` assumes equality
+  of observer-visible cells and that the observer may read public inputs. `integrity_failure_site` assumes
+  equality of trusted cells. Both conclude equal first fatal source sites or completion in both worlds for
+  every finite program in the fragment. `single_input_conservative` recovers the earlier evaluator's outcome
+  on every single-input program, in either control context and under either rule.
+
+These results cover scalar inputs and pure expressions. Linking them to the executor still requires a simulation
+for assignments, skipped bindings, collections and effects. The next proof obligation is a pair of related stores
+after an assignment, including the case where evaluating its right-hand side fails and the result is skipped.
+
+Run `scripts/theory/check-proofs.sh` with Coq 8.20.1 to compile both modules and kernel-check them in a fresh
+directory. The kernel's context summary reports no axioms.

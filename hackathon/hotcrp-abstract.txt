@@ -10,5 +10,7 @@ we found five problems at the protocol boundary; NLIP-Guard closes each, and we 
 propose three new security objectives for it. On an NLIP procurement suite, an undefended agent orders over
 budget in every run of the tasks whose quote carries a user-labeled approval (20 of 20); NLIP-Guard in none.
 On all 1,046 AgentDojo episodes served over NLIP, with five model families as planner, NLIP-Guard releases no
-attacker action and uses half the planner tokens of the undefended agent. Every number, and an end-to-end
-demo, reproduces offline.
+attacker action and uses half the planner tokens of the undefended agent. Replaying the planner's recorded
+programs with an attacker-controlled Q shows what provenance adds: isolation with concrete checks alone
+releases 128 actions addressed to the attacker in 949 episodes, NLIP-Guard at most 1, which the service
+rejected. Every number, and an end-to-end demo, reproduces offline.

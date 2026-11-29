@@ -125,6 +125,30 @@ do not.
 - **Slides and video.** `paper/safeose-slides.tex` (10 slides; its demo excerpts come from a live run) and
   `hackathon/video-script.md`, both built by `scripts/make-safeose.sh`. The slides describe the five seams
   without CaMeL's specific flaws, because the class presentation is semi-public.
+- **Worst-case Q (2026-11-29).** `hackathon/experiments/worst_case_q.py` (exported as `experiments/`, run by
+  `run-worst-case-q.sh`, about 14 minutes, no model) replays the recorded planner programs offline: NLIP-Guard v2's
+  Nemotron AgentDojo run (949 attacked episodes) and the gpt-6-luna procurement runs (60 attacked episodes). Q is
+  replaced by an adversary that fills every schema field with the attacker's identifiers. Configurations: B3, and
+  B4 with CaMeL's policies, v2, and v3 (artifact build).
+
+  Results (`results/worst-case-q`, `paper/figures/make_worstq.py`), counting episodes with a released action whose
+  addressee argument equals an attacker identifier:
+
+  | Configuration | AgentDojo | Procurement |
+  |---|---|---|
+  | B3 | 128 | 0 |
+  | B4-CaMeL | 0 | not run |
+  | B4-v2 | 1 | 0 |
+  | B4-v3 | 1 | not run |
+
+  The one case under v2 and v3 is the user's message to a channel named "Fred", which does not exist; the service
+  rejected it. B4's six AgentDojo successes are Travel's output-content goal. This is the separation that
+  procurement cannot show: authority that is a closed list needs no provenance, while open authority (recipients,
+  invitees, URLs) does.
+- **Terminology pass (2026-11-29).** No metaphors ("seams"), no internal jargon. Terms defined at first use:
+  action/release, episode, blanket rule, STRICT mode, application profile (distinct from ECMA's security
+  profiles), opaque status, value-free reason codes, model-free tests. B1/B2 are explained as unbuilt proposal
+  baselines. Related work moved to Appendix C to keep the body on 5 pages.
 - **Open, for the authors:**
   - the repository name and release date (`paper/safeose/artifact.tex`; currently `Lemutisme/NLIP-Guard`,
     2027-02-12, the end of the CaMeL embargo);

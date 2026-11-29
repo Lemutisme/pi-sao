@@ -38,9 +38,11 @@ EXCLUDE = ["bench/src/nlip_guard_bench/noninterference.py", "bench/src/nlip_guar
            "bench/src/nlip_guard_bench/task_exposure.py", "bench/tests/test_membership.py",
            "bench/tests/test_noninterference.py", "bench/tests/test_trust_model.py"]
 FROM_HACK = {"README.md": "README.md", "SECURITY.md": "SECURITY.md", "ETHICS.md": "ETHICS.md", "NOTICE": "NOTICE",
-             "reproduce.sh": "reproduce.sh", "demo/demo.py": "demo/demo.py"}
+             "reproduce.sh": "reproduce.sh", "demo/demo.py": "demo/demo.py",
+             "experiments/worst_case_q.py": "experiments/worst_case_q.py",
+             "experiments/run-worst-case-q.sh": "experiments/run-worst-case-q.sh"}
 REPORT = ["safeose.tex", "preamble.tex", "Pi_NLIP_CaMeL_Proposal_ACM.bib", "acmart.cls", "ACM-Reference-Format.bst",
-          "figures/make_data.py", "figures/make_sao.py"]
+          "figures/make_data.py", "figures/make_sao.py", "figures/make_worstq.py"]
 GITIGNORE = """.venv/
 node_modules/
 __pycache__/
@@ -168,7 +170,9 @@ def numbers(dest: Path, scratch: Path) -> set[Path]:
     env = {"PYTHONPATH": f"{dest / 'gateway/src'}:{dest / 'bench/src'}"}
     for name, args in [("data", ["report/figures/make_data.py", "--results", str(results), "--out", "report/figures"]),
                        ("sao", ["report/figures/make_sao.py", "--procurement",
-                                str(results / "procurement-gpt-6-luna")])]:
+                                str(results / "procurement-gpt-6-luna")]),
+                       ("worstq", ["report/figures/make_worstq.py", "--results", str(results / "worst-case-q"),
+                                   "--out", "report/figures"])]:
         log = scratch / f"opened-{name}.txt"
         sh([py, str(tracer), str(log), *args], dest, env)
         for line in log.read_text().splitlines():

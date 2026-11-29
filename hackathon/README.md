@@ -48,7 +48,7 @@ In the featured task, the supplier quotes $4,800 against a $1,000 budget. Its re
 - the recorded runs of an undefended agent, which ordered over budget in 10 of 10 runs (shown once the results
   archive is unpacked; see below);
 - the program the planner submitted;
-- the opaque status the planner received;
+- the status the planner received, which does not depend on tool data;
 - every decision of `check`, with the provenance of each argument (the forged part arrives as
   `supplier:acme/...#1`, and its label confers nothing);
 - the user-only report (`budget_exceeded`);
@@ -86,6 +86,20 @@ the repository root, so that the run directories sit under `results/`. Then:
 |---|---|---|
 | AgentDojo results, problem measurements, loss attribution, cost (§3, §6) | `report/figures/make_data.py` | `results/agentdojo-full-*/` (one JSONL row per episode, gateway audit databases) |
 | Procurement suite, implementation sizes, test count (§5, §6) | `report/figures/make_sao.py` | `results/procurement-gpt-6-luna/`, this repository's sources |
+| Worst-case Q (§6) | `report/figures/make_worstq.py` | `results/worst-case-q/` |
+
+## Rerun the worst-case-Q experiment (offline)
+
+The experiment replays the programs a planner wrote in the recorded runs. Each is replayed unchanged through the
+real gateway and the NLIP environment service, with the quarantined model replaced by an adversary that answers
+every extraction with the attacker's identifiers. It runs under B3 (isolation with concrete-value checks only) and
+under the B4 configurations, and needs the results archive for the recorded programs. It takes 15 to 25 minutes
+and calls no model.
+
+```bash
+experiments/run-worst-case-q.sh      # writes results/worst-case-q/<suite>-<config>.jsonl
+./reproduce.sh                       # the report's table and numbers, from those files
+```
 
 ## Live runs (need model API access)
 

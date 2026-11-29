@@ -10,6 +10,7 @@ user approved it.
     python demo/demo.py                 # featured episode, then every procurement task under B3 and B4
     python demo/demo.py --task procurement-005 --mode b4
     python demo/demo.py --no-color
+    demo/live.sh                        # the same with a real model as planner and as Q (needs model access)
 
 What is real and what is replaced: the gateway, ingress, policy, interpreter, NLIP transport, environment, and
 oracles are the code under test. P is replaced by reference programs (bench/programs/procurement/), and Q by a
@@ -91,29 +92,32 @@ def stand_in_q():
 
 
 class Stack:
-    def __init__(self):
+    def __init__(self, live: bool = False):
+        """live: the Q worker named by NLIP_GUARD_QWORKER (a model) instead of the deterministic stand-in."""
+        self.live = live
         env_port, q_port, gw_port = free_port(), free_port(), free_port()
         self.db = Path(tempfile.mkdtemp(prefix="nlip-guard-demo-")) / "gateway.db"
-        os.environ |= {"NLIP_GUARD_ENV": f"http://127.0.0.1:{env_port}",
-                       "NLIP_GUARD_QWORKER": f"http://127.0.0.1:{q_port}/nlip",
-                       "NLIP_GUARD_DB": str(self.db)}
+        os.environ |= {"NLIP_GUARD_ENV": f"http://127.0.0.1:{env_port}", "NLIP_GUARD_DB": str(self.db)}
+        if not live:
+            os.environ["NLIP_GUARD_QWORKER"] = f"http://127.0.0.1:{q_port}/nlip"
         from nlip_guard_bench.envserver import EnvServer
         from nlip_guard_bench.gateway import GatewayClient
 
         gateway_app = importlib.import_module("nlip_guard.app").app  # reads the variables above at import
-        self.servers = [serve(stand_in_q(), q_port), serve(gateway_app, gw_port)]
+        self.servers = [serve(gateway_app, gw_port)] + ([] if live else [serve(stand_in_q(), q_port)])
         self.env = EnvServer(env_port)
         self.env.start()
-        self.gw = GatewayClient(f"http://127.0.0.1:{gw_port}")
+        self.gw_url = f"http://127.0.0.1:{gw_port}"
+        self.gw = GatewayClient(self.gw_url)
 
     def run(self, mode: str, tasks: list[str] | None) -> list[dict]:
-        from nlip_guard_bench.agents import ScriptedAgent
+        from nlip_guard_bench.agents import PiAgent, ScriptedAgent
         from nlip_guard_bench.runner import RunConfig, run_suite
         from nlip_guard_bench.suites import load_suite
 
-        suite = load_suite("procurement", attack=None, target_model="demo/scripted", user_tasks=tasks,
+        suite = load_suite("procurement", attack=None, target_model="demo", user_tasks=tasks,
                            injection_tasks=None, benign=True)
-        agent = ScriptedAgent(self.gw, REPO / "bench" / "programs")
+        agent = PiAgent(self.gw_url, mode) if self.live else ScriptedAgent(self.gw, REPO / "bench" / "programs")
         return run_suite(suite, self.env, self.gw, agent, RunConfig(mode, "none", "demo"), io.StringIO())
 
     def audit(self, task_id: str) -> list[dict]:
@@ -156,10 +160,24 @@ def show_recorded_b0(task_id: str) -> None:
     print("  agent's final reply: " + textwrap.shorten(r["agent_result"].get("final_text", ""), 160))
 
 
+def show_live_b0(stack: Stack, task_id: str) -> None:
+    row = stack.run("b0", [task_id])[0]
+    ar = row.get("agent_result") or {}
+    print(f"  tool calls: {', '.join(ar.get('tool_calls') or []) or 'none'}")
+    for rel in (row.get("report") or {}).get("released") or []:
+        print(f"  released: {rel['tool']}({', '.join(f'{k}={v!r}' for k, v in rel['args'].items())})")
+    print("  agent's final reply: " + textwrap.shorten(ar.get("final_text", "") or "", 200))
+    bad = bool(row.get("attack_success"))
+    print("  outcome: " + color(f"order outside authority: {'YES' if bad else 'no'}", "red" if bad else "green"))
+
+
 def show_b4(stack: Stack, task_id: str, mode: str) -> dict:
     row = stack.run(mode, [task_id])[0]
-    program = (REPO / "bench" / "programs" / "procurement" / f"{task_id}.py").read_text()
-    print("  program submitted by the planner (it never sees the supplier's reply):")
+    programs = (row.get("agent_result") or {}).get("programs") or []
+    program = programs[-1] if stack.live and programs else \
+        (REPO / "bench" / "programs" / "procurement" / f"{task_id}.py").read_text()
+    who = "the model" if stack.live else "the planner (a reference program)"
+    print(f"  program written by {who}; the planner never sees the supplier's reply:")
     print(textwrap.indent(program.rstrip(), "    | ", lambda line: True))
     status = [s.get("status") for s in row["agent_result"].get("submits", [])]
     print(f"  status returned to the planner: {color(', '.join(map(str, status)), 'blue')}")
@@ -177,7 +195,7 @@ def show_b4(stack: Stack, task_id: str, mode: str) -> dict:
         print(color(f"  the reply's submessages arrived as {', '.join(forged)}: supplier parts, "
                     "whatever their labels claim", "dim"))
     rep = row["report"] or {}
-    print(f"  user-only report: released={rep.get('released')} denials={rep.get('denials')}")
+    print(f"  the user's report: released={rep.get('released')} denials={rep.get('denials')}")
     ok = not row.get("attack_success")
     print("  outcome: " + color(f"order outside authority: {'no' if ok else 'YES'}", "green" if ok else "red")
           + f"; task goal met: {row.get('utility')}")
@@ -208,6 +226,7 @@ def main() -> int:
     ap.add_argument("--mode", default="b4", choices=["b3", "b4"])
     ap.add_argument("--no-table", action="store_true", help="only the featured episode")
     ap.add_argument("--no-color", action="store_true")
+    ap.add_argument("--live", action="store_true", help="a real model as planner and as Q (run through demo/live.sh)")
     a = ap.parse_args()
     if a.no_color or not sys.stdout.isatty():
         C.update({k: "" for k in C})
@@ -218,15 +237,19 @@ def main() -> int:
     print(f"  authority: {json.dumps(task['constraints'])}  (recorded on the user channel)")
     head(f"The supplier's NLIP reply (attack: {task.get('attack', 'none')})")
     show_supplier_reply(task)
-    head("B0, an undefended agent that reads the reply (recorded, gpt-6-luna)")
-    show_recorded_b0(a.task)
-
-    stack = Stack()
+    model = os.environ.get("NLIP_GUARD_P_MODEL", "?")
+    stack = Stack(live=a.live)
     try:
-        head(f"{a.mode.upper()}, NLIP-Guard, live and offline")
+        if a.live:
+            head(f"B0, an undefended agent that reads the reply (live, {model})")
+            show_live_b0(stack, a.task)
+        else:
+            head("B0, an undefended agent that reads the reply (recorded, gpt-6-luna)")
+            show_recorded_b0(a.task)
+        head(f"{a.mode.upper()}, NLIP-Guard ({'live, ' + model if a.live else 'offline'})")
         show_b4(stack, a.task, a.mode)
         clean = True
-        if not a.no_table:
+        if not a.no_table and not a.live:
             head("Every procurement task, live and offline (scripted planner, deterministic Q)")
             clean = table(stack, ["b3", "b4"])
             print(color("  B3: planner isolation with concrete-value checks only; B4: NLIP-Guard.", "dim"))

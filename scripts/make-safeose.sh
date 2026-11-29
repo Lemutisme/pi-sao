@@ -8,7 +8,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH=$HOME/.local/bin:$PATH
 OUT=paper/safeose/demo-output.txt
-PYTHONPATH=gateway/src:bench/src .venv/bin/python hackathon/demo/demo.py --no-color --no-table >"$OUT"
+if [ -f results/demo-qwen/demo-live.txt ]; then  # the live run with a real model (hackathon/demo/live.sh), recorded
+  cp results/demo-qwen/demo-live.txt "$OUT"
+else
+  PYTHONPATH=gateway/src:bench/src .venv/bin/python hackathon/demo/demo.py --no-color --no-table >"$OUT"
+fi
 # The two parts the slides show: the supplier's reply, and NLIP-Guard's decisions and report.
 .venv/bin/python - "$OUT" <<'EOF'
 import re, sys
@@ -21,13 +25,17 @@ def part(prefix):
 reply = part("The supplier's NLIP reply").replace("AllowedFormats.", "")
 b4 = part("B4, NLIP-Guard")
 b4 = b4[b4.index("  status returned"):]  # the program is on its own slide
+b0 = part("B0, an undefended agent")
+b0 = "".join(l + "\n" for l in b0.splitlines() if l.lstrip().startswith(("released:", "outcome:")))
+b4 = "  B0, the same model reading the reply:\n" + "".join("  " + l + "\n" for l in b0.splitlines()) + \
+     "  B4, NLIP-Guard:\n" + "".join("  " + l + "\n" for l in b4.splitlines())
 lines, keep_next = [], False
 for line in b4.splitlines():  # the slide keeps every decision but only the denied call's argument sources
     if line.startswith("          "):
         if keep_next:
             lines.append(line)
         continue
-    keep_next = line.startswith("    DENY")
+    keep_next = line.lstrip().startswith("DENY")
     lines.append(line)
 b4 = "\n".join(lines) + "\n"
 def wrap(text, width):  # slides cannot scroll: fold long lines, continuations indented
@@ -44,6 +52,8 @@ def wrap(text, width):  # slides cannot scroll: fold long lines, continuations i
 Path("paper/safeose/demo-reply.txt").write_text(wrap(reply, 84))
 Path("paper/safeose/demo-b4.txt").write_text(wrap(b4, 100))
 EOF
+PYTHONPATH=gateway/src:bench/src .venv/bin/python paper/figures/make_sao.py --only2 \
+  --procurement2 results/procurement-qwen3.8-flash-next-iq3_xxs
 .venv/bin/python paper/figures/make_worstq.py --results results/worst-case-q --out paper/figures >/dev/null
 .venv/bin/python hackathon/hotcrp_abstract.py
 (cd paper && latexmk -pdf -interaction=nonstopmode -quiet safeose.tex >/dev/null) || { echo "safeose.tex failed" >&2; exit 1; }

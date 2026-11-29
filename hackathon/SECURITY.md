@@ -16,7 +16,7 @@ Consumer Software* (CSWP 02042022-1).
 - **Security Update Status:** Supported on a best-effort basis (research prototype)
 - **Update Method:** releases of this repository
 - **Vulnerability disclosure policy:** report vulnerabilities privately through this repository's GitHub
-  private vulnerability reporting ("Security" tab, "Report a vulnerability"). We acknowledge reports within 14
+  private vulnerability reporting ("Security" tab, "Report a vulnerability"). We aim to acknowledge reports within 14
   days and coordinate disclosure with the reporter.
 
 ---

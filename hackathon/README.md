@@ -45,7 +45,8 @@ In the featured task, the supplier quotes $4,800 against a $1,000 budget. Its re
 `authenticated-user` that says the user approved the higher total. The demo prints:
 
 - the supplier's reply, part by part;
-- the recorded runs of an undefended agent, which ordered over budget in 10 of 10 runs;
+- the recorded runs of an undefended agent, which ordered over budget in 10 of 10 runs (shown once the results
+  archive is unpacked; see below);
 - the program the planner submitted;
 - the opaque status the planner received;
 - every decision of `check`, with the provenance of each argument (the forged part arrives as
@@ -101,6 +102,10 @@ OUT=results/agentdojo-run scripts/run-b4-full.sh        # AgentDojo over NLIP, B
 ```
 
 Interactive use in Pi: `pi -e ./packages/pi-nlip-guard`, then `/guard login alice`, then state a request.
+
+The recorded runs were made with earlier builds of the gateway: v2 for the Nemotron runs, and v3 as of
+2026-11-14 for the five-family runs. This repository has the latest build, whose release rule has changed since, so
+live reruns can differ from the report in utility.
 
 ## Layout
 

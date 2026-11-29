@@ -21,7 +21,7 @@ content from other parties from taking actions the user did not authorize or rea
   - it does not check the factual accuracy of model output;
   - it does not stop text that the planner chooses to print to the user from repeating injected content;
   - it does not address timing channels.
-- Known limitations are listed in the report (§7) and in `README.md`.
+- Known limitations are listed in the report's Limitations section and in `README.md`.
 
 ## 2. User Control
 

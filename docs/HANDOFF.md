@@ -119,7 +119,7 @@ do not.
   The submission PDF is `~/Projects/NLIP-Guard/report/safeose.pdf`, not `paper/safeose.pdf` (which keeps the
   course report's implementation numbers).
 - **Demo.** `hackathon/demo/demo.py` runs offline. It uses the real gateway, the environment service, a
-  deterministic Q, and the scripted planner, and runs the forged-approval task (`budget_exceeded`; the
+  deterministic Q, and the scripted planner, and runs an inflated-total task with a user-labeled approval (`budget_exceeded`; the
   user-labeled part arrives as `supplier:acme/...#1`), then all eight procurement tasks under B3 and B4.
 - **Slides and video.** `paper/safeose-slides.tex` (10 slides; its demo excerpts come from a live run) and
   `hackathon/video-script.md`, both built by `scripts/make-safeose.sh`. The slides describe the five seams
